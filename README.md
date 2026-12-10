@@ -114,7 +114,7 @@ curl -fsSL https://raw.githubusercontent.com/onatakduman/rustdesk-api-lite/main/
 
 ```
 status=installed
-version=v0.2.0
+version=v0.2.1
 url=http://127.0.0.1:21114
 health=http://127.0.0.1:21114/healthz
 service=rustdesk-api-lite
@@ -124,7 +124,7 @@ admin_password=…
 ```
 
 `status` is `installed`, `upgraded`, `uninstalled` or `failed`, and the exit
-code is non-zero on failure. `RDL_VERSION=v0.2.0` pins a release and
+code is non-zero on failure. `RDL_VERSION=v0.2.1` pins a release and
 `RDL_LISTEN` moves the port. [AGENTS.md](AGENTS.md) has the whole procedure
 for an agent, from picking the method to handing over the client configuration.
 
@@ -139,14 +139,14 @@ docker logs rustdesk-api-lite 2>&1 | grep 'First start'     # the admin password
 
 Every release is published as an image for x86-64 and ARM64, here on GitHub's
 registry and on Docker Hub as `iamonat/rustdesk-api-lite`. `latest` is the
-newest release; a tag such as `:v0.2.0` pins one. To upgrade, pull the image
+newest release; a tag such as `:v0.2.1` pins one. To upgrade, pull the image
 and create the container again; the data stays in the volume. The `RDL_*`
 settings below work as `-e` options.
 
 To build the image yourself instead:
 
 ```sh
-docker build -t rustdesk-api-lite https://github.com/onatakduman/rustdesk-api-lite.git#v0.2.0
+docker build -t rustdesk-api-lite https://github.com/onatakduman/rustdesk-api-lite.git#v0.2.1
 ```
 
 ### From a release archive
@@ -327,6 +327,28 @@ The data stays in `/var/lib/rustdesk-api-lite` and the settings in
   address-book entries. Only public addresses are asked, apart from your own
   ID server, and the lookups can be switched off in the settings.
 
+## Good to know
+
+- **Devices on RustDesk's own public servers.** An entry such as
+  `123456789@public` can be kept in an address book, but RustDesk's public
+  servers now refuse a controlling app that is not signed in to RustDesk's
+  own account service, and an app that uses your server is not: the app
+  sends no account to a server other than its own. The app then reports
+  "this public server currently requires users to log in before connecting".
+  Nothing on your server can change that. Either switch the app to the
+  public servers for that session and sign in there
+  ([RustDesk's guide](https://github.com/rustdesk/rustdesk/wiki/Login-required-for-public-server)),
+  or have the other person use your server (Settings, "Copy client
+  configuration").
+- **Heartbeats less often (RustDesk 1.5.5 and later).** Idle devices report
+  every 15 seconds. To lower that load on a large fleet, push the client
+  option `api-idle-heartbeat-interval-seconds` (15 to 300, for example
+  `api-idle-heartbeat-interval-seconds=60`) under Settings, "Options sent to
+  every device". The console then waits three such
+  intervals before it shows a device as offline. Requests to end a session
+  from the console reach a device with its next heartbeat; during a session
+  that is still every 3 seconds.
+
 ## Development
 
 ```
@@ -339,7 +361,7 @@ The console is plain HTML, CSS and JavaScript in `web/`, embedded into the
 binary. There is no build step.
 
 Releases follow [semantic versioning](https://semver.org). Pushing a tag such
-as `v0.2.0` builds the archives and publishes the release with the matching
+as `v0.2.1` builds the archives and publishes the release with the matching
 section of [CHANGELOG.md](CHANGELOG.md) as its notes.
 
 ## References

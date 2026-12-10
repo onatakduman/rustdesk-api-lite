@@ -102,10 +102,15 @@ func oidcPage(w http.ResponseWriter, status int, title, msg string) {
 	fmt.Fprintf(w, oidcPageHead+`<main><h1>%s</h1><p>%s</p></main>`, html.EscapeString(title), html.EscapeString(title), html.EscapeString(msg))
 }
 
+// oidcAskCookie holds a value that the confirmation page also carries in its
+// form. Another site can make a browser send that form, but it can neither read
+// the value nor set the cookie, so only a click on our own page passes.
+const oidcAskCookie = "rdl_oidc_ask"
+
 // oidcConfirm asks the person at the browser whether the RustDesk app that
 // started this sign-in is theirs. Without the question a link from someone
 // else would sign that person's app in with the visitor's account.
-func oidcConfirm(w http.ResponseWriter, sess *store.OIDCSession) {
+func (s *Server) oidcConfirm(w http.ResponseWriter, r *http.Request, sess *store.OIDCSession) {
 	device := sess.DeviceName
 	if device == "" {
 		device = "an unnamed device"
@@ -113,25 +118,45 @@ func oidcConfirm(w http.ResponseWriter, sess *store.OIDCSession) {
 	if sess.DeviceID != "" {
 		device += " (ID " + sess.DeviceID + ")"
 	}
+	// One value per browser, so that two sign-ins open side by side both work.
+	nonce := ""
+	if ck, _ := r.Cookie(oidcAskCookie); ck != nil && len(ck.Value) >= 16 && len(ck.Value) <= 128 {
+		nonce = ck.Value
+	} else {
+		nonce = store.RandomToken(24)
+	}
+	http.SetCookie(w, &http.Cookie{Name: oidcAskCookie, Value: nonce, Path: "/oidc", HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: s.isHTTPS(r), MaxAge: store.OIDCSessionTTL})
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
+	// With "no-referrer" a browser sends "Origin: null" with the form; this page
+	// wants its own origin named, and its address goes to no other site either way.
+	w.Header().Set("Referrer-Policy", "same-origin")
 	fmt.Fprintf(w, oidcPageHead+`<main><h1>Sign in to RustDesk</h1>
 <p>The RustDesk app on <b>%s</b> asks to be signed in with your %s account.</p>
 <p>Continue only if you started this yourself, in that app, a moment ago. Otherwise close this page.</p>
-<form method="post" action="/oidc/login"><input type="hidden" name="code" value="%s"><button type="submit">Continue</button></form></main>`,
-		"Sign in to RustDesk", html.EscapeString(device), html.EscapeString(sess.Provider), html.EscapeString(sess.Code))
+<form method="post" action="/oidc/login"><input type="hidden" name="code" value="%s"><input type="hidden" name="nonce" value="%s"><button type="submit">Continue</button></form></main>`,
+		"Sign in to RustDesk", html.EscapeString(device), html.EscapeString(sess.Provider), html.EscapeString(sess.Code), html.EscapeString(nonce))
 }
 
 // oidcCookie ties a sign-in to the browser that started it: it holds the
-// state value and has to come back with the provider's answer.
+// state value and has to come back with the provider's answer. Every sign-in
+// has a cookie of its own (oidcCookieName), so that two that are open at once,
+// such as the app's and the console's, do not undo each other.
 const oidcCookie = "rdl_oidc"
 
-func (s *Server) setOIDCCookie(w http.ResponseWriter, r *http.Request, state string) {
-	ck := &http.Cookie{Name: oidcCookie, Value: state, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: s.isHTTPS(r), MaxAge: store.OIDCSessionTTL}
-	if state == "" {
-		ck.MaxAge = -1
+func oidcCookieName(state string) string {
+	if len(state) > 16 {
+		state = state[:16]
 	}
-	http.SetCookie(w, ck)
+	return oidcCookie + "-" + state
+}
+
+func (s *Server) setOIDCCookie(w http.ResponseWriter, r *http.Request, state string) {
+	http.SetCookie(w, &http.Cookie{Name: oidcCookieName(state), Value: state, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: s.isHTTPS(r), MaxAge: store.OIDCSessionTTL})
+}
+
+func (s *Server) clearOIDCCookie(w http.ResponseWriter, r *http.Request, state string) {
+	http.SetCookie(w, &http.Cookie{Name: oidcCookieName(state), Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: s.isHTTPS(r), MaxAge: -1})
 }
 
 // handleOIDCLogin sends the browser to the provider. It is reached either with
@@ -144,7 +169,7 @@ func (s *Server) handleOIDCLogin(w http.ResponseWriter, r *http.Request) {
 			oidcPage(w, http.StatusBadRequest, "Sign-in expired", "Start the sign-in again from RustDesk.")
 			return
 		}
-		oidcConfirm(w, sess)
+		s.oidcConfirm(w, r, sess)
 		return
 	}
 	sess := &store.OIDCSession{Provider: q.Get("provider"), Purpose: "console"}
@@ -171,17 +196,30 @@ func (s *Server) handleOIDCLogin(w http.ResponseWriter, r *http.Request) {
 // handleOIDCConfirm continues an app's sign-in after the person agreed on the
 // page oidcConfirm showed. Only that page may send the form.
 func (s *Server) handleOIDCConfirm(w http.ResponseWriter, r *http.Request) {
+	refuse := func(why, msg string) {
+		// Without a line here a refused click leaves no trace at all.
+		log.Printf("oidc: confirmation refused (%s) from %s", why, s.clientIP(r))
+		oidcPage(w, http.StatusForbidden, "Sign-in not started", msg)
+	}
+	const again = "Open the sign-in from RustDesk again."
 	if site := r.Header.Get("Sec-Fetch-Site"); site != "" && site != "same-origin" {
-		oidcPage(w, http.StatusForbidden, "Sign-in not started", "Open the sign-in from RustDesk again.")
+		refuse("sent by another site", again)
 		return
 	}
-	if o := r.Header.Get("Origin"); o != "" {
+	// "null" names no site: browsers send it when a page or the person's privacy
+	// settings withhold the referrer. The value in the form decides then.
+	if o := r.Header.Get("Origin"); o != "" && o != "null" {
 		if u, err := url.Parse(o); err != nil || !strings.EqualFold(u.Host, r.Host) {
-			oidcPage(w, http.StatusForbidden, "Sign-in not started", "Open the sign-in from RustDesk again.")
+			refuse("origin "+strconv.Quote(o), again)
 			return
 		}
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 4096)
+	nonce := r.PostFormValue("nonce")
+	if ck, _ := r.Cookie(oidcAskCookie); ck == nil || nonce == "" || subtle.ConstantTimeCompare([]byte(ck.Value), []byte(nonce)) != 1 {
+		refuse("form value and cookie differ", "This browser did not send back the cookie of this page. Allow cookies for this site, then open the sign-in from RustDesk again.")
+		return
+	}
 	sess, err := s.st.OIDCSessionByCode(r.PostFormValue("code"))
 	if err != nil || sess.Result != "" || sess.Purpose != "client" {
 		oidcPage(w, http.StatusBadRequest, "Sign-in expired", "Start the sign-in again from RustDesk.")
@@ -433,15 +471,17 @@ func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	sess, err := s.st.OIDCSessionByState(q.Get("state"))
 	if err != nil || sess.Result != "" {
+		log.Printf("oidc: the provider's answer came for a sign-in that is unknown, finished or older than %d minutes", store.OIDCSessionTTL/60)
 		oidcPage(w, http.StatusBadRequest, "Sign-in expired", "Start the sign-in again.")
 		return
 	}
-	if ck, _ := r.Cookie(oidcCookie); ck == nil || subtle.ConstantTimeCompare([]byte(ck.Value), []byte(sess.State)) != 1 {
-		// Someone else's finished sign-in, sent here as a link, or two sign-ins open at once.
+	if ck, _ := r.Cookie(oidcCookieName(sess.State)); ck == nil || subtle.ConstantTimeCompare([]byte(ck.Value), []byte(sess.State)) != 1 {
+		// Someone else's finished sign-in, sent here as a link.
+		log.Printf("oidc %s: the provider's answer came without this sign-in's cookie", sess.Provider)
 		oidcPage(w, http.StatusBadRequest, "Sign-in not completed", "This sign-in was not started in this browser. Start it again.")
 		return
 	}
-	s.setOIDCCookie(w, r, "")
+	s.clearOIDCCookie(w, r, sess.State)
 	finish := func(u *store.User, err error) {
 		if err != nil {
 			log.Printf("oidc %s: %v", sess.Provider, err)

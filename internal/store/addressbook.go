@@ -179,6 +179,9 @@ func (s *Store) Peers(guid string, limit, offset int) ([]Peer, int, error) {
 		}
 		p := Peer{}
 		if json.Unmarshal([]byte(raw), &p) == nil {
+			if v, ok := p["tags"]; ok {
+				p["tags"] = textTags(v) // rows stored before tags were checked
+			}
 			out = append(out, p)
 		}
 	}
@@ -203,6 +206,19 @@ type execer interface {
 	QueryRow(query string, args ...any) *sql.Row
 }
 
+// textTags keeps the tags that are text. Apps send a list of names; anything
+// else would break renaming and the console's view of the address book.
+func textTags(v any) []any {
+	out := []any{}
+	list, _ := v.([]any)
+	for _, t := range list {
+		if _, ok := t.(string); ok {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
 func putPeer(x execer, guid string, p Peer, merge bool) error {
 	id := PeerID(p)
 	if id == "" {
@@ -225,6 +241,9 @@ func putPeer(x execer, guid string, p Peer, merge bool) error {
 			cur[k] = v
 		}
 		p = cur
+	}
+	if v, ok := p["tags"]; ok {
+		p["tags"] = textTags(v)
 	}
 	data, err := json.Marshal(p)
 	if err != nil {
@@ -291,6 +310,9 @@ func (s *Store) ReplaceAB(guid string, peers []Peer, tags []Tag) error {
 			continue
 		}
 		p["id"] = id
+		if v, ok := p["tags"]; ok {
+			p["tags"] = textTags(v)
+		}
 		data, err := json.Marshal(p)
 		if err != nil {
 			return err
@@ -365,7 +387,7 @@ func rewriteTags(tx *sql.Tx, guid string, fn func([]any) []any) error {
 		if !ok || len(tags) == 0 {
 			continue
 		}
-		p["tags"] = fn(tags)
+		p["tags"] = fn(textTags(tags))
 		data, _ := json.Marshal(p)
 		if string(data) == r.data {
 			continue

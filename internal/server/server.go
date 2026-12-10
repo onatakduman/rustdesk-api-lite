@@ -56,7 +56,21 @@ func New(st *store.Store, cfg Config) *Server {
 	s.clientRoutes()
 	s.oidcRoutes()
 	s.consoleRoutes()
+	s.applyHeartbeatPace()
 	return s
+}
+
+// optIdleHeartbeat is the client option (RustDesk 1.5.5 and later) for the
+// seconds an idle device leaves between two heartbeats.
+const optIdleHeartbeat = "api-idle-heartbeat-interval-seconds"
+
+// applyHeartbeatPace widens the time a silent device still counts as online
+// when the options pushed to all devices slow their heartbeats down.
+func (s *Server) applyHeartbeatPace() {
+	opts := map[string]string{}
+	_ = json.Unmarshal([]byte(s.st.Setting(keyStrategy)), &opts)
+	sec, _ := strconv.ParseInt(strings.TrimSpace(opts[optIdleHeartbeat]), 10, 64)
+	s.st.SetHeartbeatPace(sec)
 }
 
 // Handler returns the root handler.
@@ -236,8 +250,46 @@ func (s *Server) checkLogin(r *http.Request, username, password string) (*store.
 		s.fails.fail(ipKey, userKey)
 		return nil, err
 	}
-	s.fails.reset(userKey)
+	if !u.HasTOTP {
+		// With two-step sign-in the count ends only after a right code (codeChecked).
+		s.fails.reset(userKey)
+	}
 	return u, nil
+}
+
+// codeChecked counts a wrong code of a two-step sign-in like a wrong password
+// and ends the count after a right one. Without it the six digits could be
+// tried one after the other by anyone who has the password.
+func (s *Server) codeChecked(r *http.Request, typed string, u *store.User, ok bool) {
+	keys := []string{"user:" + strings.ToLower(u.Username)}
+	if t := "user:" + strings.ToLower(strings.TrimSpace(typed)); t != keys[0] && t != "user:" {
+		keys = append(keys, t)
+	}
+	if ok {
+		s.fails.reset(keys...)
+		return
+	}
+	s.fails.fail(append(keys, "ip:"+s.clientIP(r))...)
+}
+
+// assignDevice ties the device an app signed in on to that account. The app
+// names the device itself, so it also has to name the uuid that device reports
+// with: otherwise any account could take a device over, and see it, by signing
+// in with its id. A device that has not reported yet is added within the
+// limits for new devices.
+func (s *Server) assignDevice(r *http.Request, id, uuid string, userID int64) {
+	if id == "" || len(id) > 64 || len(uuid) > 256 {
+		return
+	}
+	d, err := s.st.Device(id)
+	switch {
+	case err != nil:
+		if uuid != "" && s.newDev.allow(s.clientIP(r)) {
+			s.st.AddOwnedDevice(id, uuid, userID)
+		}
+	case d.UUID != "" && d.UUID == uuid, d.UUID == "" && (d.UserID == 0 || d.UserID == userID):
+		s.st.AssignDevice(id, userID)
+	}
 }
 
 // ClientConfig is what a RustDesk client needs to use this server.
@@ -356,9 +408,10 @@ func (n *nonceSet) seen(nonce string) bool {
 }
 
 // Maintain runs periodic housekeeping until the process exits: logs older
-// than the configured retention are removed.
+// than the configured retention and sessions that have ended are removed.
 func (s *Server) Maintain() {
 	for {
+		s.st.PruneTokens()
 		if days, _ := strconv.Atoi(s.st.Setting(keyLogDays)); days > 0 {
 			if n := s.st.PruneLogs(time.Now().Unix() - int64(days)*86400); n > 0 {
 				log.Printf("removed %d log rows older than %d days", n, days)

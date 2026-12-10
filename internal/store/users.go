@@ -337,8 +337,20 @@ func (s *Store) ImportToken(plain string, t *Token) error {
 		t.CreatedAt = now()
 	}
 	_, err := s.db.Exec(`INSERT OR IGNORE INTO tokens(hash, user_id, kind, device_id, device_uuid, device_name, device_os, ip, created_at, last_used_at, expires_at)
-		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, hashToken(plain), t.UserID, t.Kind, t.DeviceID, t.DeviceUUID, t.DeviceName, t.DeviceOS, t.IP, t.CreatedAt, t.CreatedAt, t.ExpiresAt)
+		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, hashToken(plain), t.UserID, t.Kind, t.DeviceID, t.DeviceUUID, t.DeviceName, t.DeviceOS, t.IP, t.CreatedAt, now(), t.ExpiresAt)
 	return err
+}
+
+// PruneTokens removes sessions that have ended: past their expiry, or apps
+// that have not talked to the server for the configured time. Such a session
+// is otherwise removed only when its token is used again, which a browser
+// that dropped the cookie never does.
+func (s *Store) PruneTokens() {
+	n := now()
+	_, _ = s.db.Exec("DELETE FROM tokens WHERE expires_at > 0 AND expires_at < ?", n)
+	if days, _ := strconv.ParseInt(s.Setting("session_idle_days"), 10, 64); days > 0 {
+		_, _ = s.db.Exec("DELETE FROM tokens WHERE kind = 'client' AND last_used_at < ?", n-days*86400)
+	}
 }
 
 // UnlinkIdentity removes an external sign-in from a user.

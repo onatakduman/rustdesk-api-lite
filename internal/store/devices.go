@@ -6,8 +6,31 @@ import (
 	"errors"
 )
 
-// OnlineWindow is how long after its last heartbeat a device counts as online.
+// OnlineWindow is how long after its last heartbeat a device counts as online
+// while devices keep the app's usual pace: three heartbeats of 15 seconds.
 const OnlineWindow = 45
+
+// Idle devices send a heartbeat every 15 seconds. Since RustDesk 1.5.5 the
+// option api-idle-heartbeat-interval-seconds stretches that to at most 300.
+const (
+	HeartbeatPaceMin = 15
+	HeartbeatPaceMax = 300
+)
+
+// SetHeartbeatPace tells the store how many seconds idle devices leave between
+// heartbeats, so that a slower pace does not make them look offline. Values
+// outside the app's own limits are brought inside them, as the app does.
+func (s *Store) SetHeartbeatPace(sec int64) {
+	s.pace.Store(min(max(sec, HeartbeatPaceMin), HeartbeatPaceMax))
+}
+
+// onlineWindow is three heartbeats at the current pace.
+func (s *Store) onlineWindow() int64 {
+	if p := s.pace.Load(); p > HeartbeatPaceMin {
+		return 3 * p
+	}
+	return OnlineWindow
+}
 
 // Device is a RustDesk installation that reports to this server.
 type Device struct {
@@ -78,10 +101,24 @@ func (s *Store) AssignDevice(id string, userID int64) {
 		ON CONFLICT(id) DO UPDATE SET user_id = excluded.user_id`, id, uid, n)
 }
 
+// AddOwnedDevice adds a device that signed in before its first report.
+func (s *Store) AddOwnedDevice(id, uuid string, userID int64) {
+	_, _ = s.db.Exec("INSERT OR IGNORE INTO devices(id, uuid, user_id, first_seen, last_seen) VALUES(?, ?, ?, ?, 0)", id, uuid, userID, now())
+}
+
+// ReleaseDevice ends a user's tie to a device (the app signed out); a device
+// that belongs to someone else by now is left alone.
+func (s *Store) ReleaseDevice(id string, userID int64) {
+	if id == "" || userID <= 0 {
+		return
+	}
+	_, _ = s.db.Exec("UPDATE devices SET user_id = NULL WHERE id = ? AND user_id = ?", id, userID)
+}
+
 const deviceCols = `d.id, d.uuid, d.hostname, d.username, d.os, d.cpu, d.memory, d.version, COALESCE(d.user_id, 0), COALESCE(u.username, ''),
 	d.note, d.last_ip, d.first_seen, d.last_seen, d.group_name, d.conns`
 
-func scanDevice(sc interface{ Scan(...any) error }) (*Device, error) {
+func scanDevice(sc interface{ Scan(...any) error }, window int64) (*Device, error) {
 	d := &Device{Conns: []int64{}}
 	var conns string
 	err := sc.Scan(&d.ID, &d.UUID, &d.Hostname, &d.Username, &d.OS, &d.CPU, &d.Memory, &d.Version, &d.UserID, &d.User, &d.Note, &d.LastIP, &d.FirstSeen, &d.LastSeen, &d.Group, &conns)
@@ -89,7 +126,7 @@ func scanDevice(sc interface{ Scan(...any) error }) (*Device, error) {
 		return nil, ErrNotFound
 	}
 	if err == nil {
-		d.Online = now()-d.LastSeen <= OnlineWindow
+		d.Online = now()-d.LastSeen <= window
 		if d.Online && conns != "" {
 			_ = json.Unmarshal([]byte(conns), &d.Conns)
 		}
@@ -107,7 +144,7 @@ func (s *Store) Devices(userID int64) ([]*Device, error) {
 	defer rows.Close()
 	out := []*Device{}
 	for rows.Next() {
-		d, err := scanDevice(rows)
+		d, err := scanDevice(rows, s.onlineWindow())
 		if err != nil {
 			return nil, err
 		}
@@ -118,7 +155,7 @@ func (s *Store) Devices(userID int64) ([]*Device, error) {
 
 // Device loads one device.
 func (s *Store) Device(id string) (*Device, error) {
-	return scanDevice(s.db.QueryRow("SELECT "+deviceCols+" FROM devices d LEFT JOIN users u ON u.id = d.user_id WHERE d.id = ?", id))
+	return scanDevice(s.db.QueryRow("SELECT "+deviceCols+" FROM devices d LEFT JOIN users u ON u.id = d.user_id WHERE d.id = ?", id), s.onlineWindow())
 }
 
 // SetDeviceNote changes the note shown next to a device.
@@ -394,7 +431,7 @@ func (s *Store) Counts() Counts {
 	var c Counts
 	_ = s.db.QueryRow("SELECT COUNT(*) FROM users").Scan(&c.Users)
 	_ = s.db.QueryRow("SELECT COUNT(*) FROM devices").Scan(&c.Devices)
-	_ = s.db.QueryRow("SELECT COUNT(*) FROM devices WHERE last_seen >= ?", now()-OnlineWindow).Scan(&c.DevicesOnline)
+	_ = s.db.QueryRow("SELECT COUNT(*) FROM devices WHERE last_seen >= ?", now()-s.onlineWindow()).Scan(&c.DevicesOnline)
 	_ = s.db.QueryRow("SELECT COUNT(*) FROM address_books").Scan(&c.AddressBooks)
 	_ = s.db.QueryRow("SELECT COUNT(*) FROM ab_peers").Scan(&c.Peers)
 	_ = s.db.QueryRow("SELECT COUNT(*) FROM audit_conn").Scan(&c.Sessions)

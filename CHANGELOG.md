@@ -1,5 +1,52 @@
 # Changelog
 
+## v0.2.1
+
+Checked against RustDesk 1.5.5, a fix for signing in through a provider from
+the app, and the results of a review of the code. Two of them are about
+security; updating is recommended.
+
+- Fixed: signing the RustDesk app in through a provider (Google and others)
+  stopped at the "Continue" button with "Sign-in not started". The page asked
+  browsers to withhold the referrer, so they sent the form with
+  `Origin: null`, and the server took that for another site. Since v0.1.3.
+  The button is now protected by a value that only the page itself and the
+  browser's cookie carry; a form sent from another site is still refused
+- Refused or expired provider sign-ins are written to the server log, so a
+  failed sign-in can be traced
+- RustDesk 1.5.5: idle devices can send their heartbeat less often (the
+  client option `api-idle-heartbeat-interval-seconds`, 15 to 300). When that
+  option is among those pushed to all devices, a device now counts as online
+  for three such intervals instead of a fixed 45 seconds
+- `docs/client-api-contract.md` lists what changed for an API server between
+  1.5.3 and 1.5.5
+- Security: a wrong code of two-step sign-in now counts like a wrong
+  password, in the console and in the app. Before, someone who had the
+  password could try the six digits one after the other without being
+  stopped. Two-step sign-in that is on has to be turned off, with a code,
+  before it is set up anew
+- Security: signing in from the app assigns the device to the account only
+  when the app also sends the uuid that device reports with. Before, any
+  account could take over a device, and see its details, by signing in with
+  that device's ID, and could add notes to sessions opened from it. Signing
+  out releases a device only if it belongs to that account
+- Fixed: an address-book entry whose tags were not text made renaming and
+  deleting tags fail and broke the console's view of that address book. Such
+  tags are dropped
+- Fixed: two provider sign-ins open at once in one browser (the app's and the
+  console's) made the first one fail
+- Fixed: when a device restarted without closing a session, its next session
+  with the same connection number was written into the old row of the
+  session log
+- Fixed: sessions that had ended stayed in "Signed-in apps and browsers"
+  until someone used their token again; they are removed every hour.
+  Sessions carried over by `import-lejianwen` are no longer signed out as
+  idle right away
+- Fixed: the app's device-group list left out the groups of other members of
+  a shared group, whose devices it lists
+- `PUT /console/api/settings` answers 400 for a value of the wrong type
+  instead of 200 without saving
+
 ## v0.2.0
 
 Giving people accounts without anyone knowing their password.

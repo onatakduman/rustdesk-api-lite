@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"sync/atomic"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -20,6 +21,8 @@ var ErrNotFound = errors.New("not found")
 // Store wraps the database handle.
 type Store struct {
 	db *sql.DB
+	// pace is how many seconds idle devices leave between heartbeats; 0 = the app's default.
+	pace atomic.Int64
 }
 
 // Open opens (and migrates) the database at path.

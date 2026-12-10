@@ -260,8 +260,9 @@ func (s *Server) handleConsoleLogin(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "enter the code from your authenticator app", "totp": true})
 			return
 		}
-		if !s.totpAccept(u.ID, in.Code) {
-			s.fails.fail("user:" + strings.ToLower(u.Username))
+		ok := s.totpAccept(u.ID, in.Code)
+		s.codeChecked(r, in.Username, u, ok)
+		if !ok {
 			err = errors.New("that code is not right")
 		}
 	}
@@ -1169,7 +1170,11 @@ func (s *Server) cSettingsPut(c *consoleCtx) {
 	for _, k := range []string{keyIDServer, keyRelayServer, keyServerKey, keyPublicURL} {
 		if raw, ok := in[k]; ok {
 			var v string
-			if json.Unmarshal(raw, &v) != nil || c.err(s.st.SetSetting(k, strings.TrimSpace(v))) {
+			if json.Unmarshal(raw, &v) != nil {
+				c.fail(http.StatusBadRequest, k+" must be text")
+				return
+			}
+			if c.err(s.st.SetSetting(k, strings.TrimSpace(v))) {
 				return
 			}
 		}
@@ -1194,9 +1199,9 @@ func (s *Server) cSettingsPut(c *consoleCtx) {
 	}
 	for field, key := range map[string]string{"log_days": keyLogDays, "idle_days": keyIdleDays} {
 		if raw, ok := in[field]; ok {
-			var v string
-			_ = json.Unmarshal(raw, &v)
-			if n, err := strconv.Atoi(strings.TrimSpace(v)); err != nil || n <= 0 {
+			// Text from the console's form; a plain number is taken as well.
+			v := strings.TrimSpace(strings.Trim(string(raw), `"`))
+			if n, err := strconv.Atoi(v); err != nil || n <= 0 {
 				v = ""
 			}
 			if c.err(s.st.SetSetting(key, strings.TrimSpace(v))) {
@@ -1207,7 +1212,11 @@ func (s *Server) cSettingsPut(c *consoleCtx) {
 	for field, key := range map[string]string{"hbbs_cmd": keyHbbsCmd, "hbbr_cmd": keyHbbrCmd} {
 		if raw, ok := in[field]; ok {
 			var v string
-			if json.Unmarshal(raw, &v) != nil || c.err(s.st.SetSetting(key, strings.TrimSpace(v))) {
+			if json.Unmarshal(raw, &v) != nil {
+				c.fail(http.StatusBadRequest, field+" must be text")
+				return
+			}
+			if c.err(s.st.SetSetting(key, strings.TrimSpace(v))) {
 				return
 			}
 		}
@@ -1229,6 +1238,7 @@ func (s *Server) cSettingsPut(c *consoleCtx) {
 			if c.err(s.st.SetSetting(keyStrategy, string(enc))) || c.err(s.st.SetSetting(keyStrategyAt, strconv.FormatInt(time.Now().Unix(), 10))) {
 				return
 			}
+			s.applyHeartbeatPace()
 		}
 	}
 	if raw, ok := in["mail"]; ok {

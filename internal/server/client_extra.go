@@ -215,15 +215,12 @@ func (s *Server) handleDevicesDeploy(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleDeviceGroups(c *clientCtx) {
-	scope := c.user.ID
-	if c.user.IsAdmin {
-		scope = 0
-	}
 	type group struct {
 		Name string `json:"name"`
 	}
 	list := []group{}
-	for _, g := range s.st.DeviceGroups(scope) {
+	// The same people as in /api/peers, whose rows name these groups.
+	for _, g := range s.st.DeviceGroups(s.st.VisibleUsers(c.user)) {
 		list = append(list, group{g})
 	}
 	writeJSON(c.w, http.StatusOK, map[string]any{"total": len(list), "data": list})
@@ -286,9 +283,13 @@ func (s *Server) openedBy(c *clientCtx, peer string) bool {
 	if id == "" {
 		return false
 	}
-	if own, _ := splitPeerID(c.sess.DeviceID); own != "" && own == id {
+	d, err := s.st.Device(id)
+	if err != nil {
+		return false
+	}
+	// The app names its own device at sign-in; it counts only with that device's uuid.
+	if own, _ := splitPeerID(c.sess.DeviceID); own == id && d.UUID != "" && d.UUID == c.sess.DeviceUUID {
 		return true
 	}
-	d, err := s.st.Device(id)
-	return err == nil && d.UserID != 0 && d.UserID == c.user.ID
+	return d.UserID != 0 && d.UserID == c.user.ID
 }

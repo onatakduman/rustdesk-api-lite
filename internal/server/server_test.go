@@ -705,3 +705,53 @@ func TestSearchIndex(t *testing.T) {
 		t.Fatalf("all=1 must do nothing for a regular user: %s", got)
 	}
 }
+
+// RustDesk 1.5.5 lets idle devices send their heartbeat less often
+// (api-idle-heartbeat-interval-seconds, 15 to 300). When that option is among
+// those pushed to all devices, a device stays online for three such intervals.
+func TestSlowHeartbeatKeepsDevicesOnline(t *testing.T) {
+	h := newHarness(t)
+	h.user("root", true)
+	root := h.consoleLogin("root")
+	h.call("POST", "/api/heartbeat", "", map[string]any{"id": "555", "uuid": "u5"})
+	silentFor := func(sec int) bool {
+		t.Helper()
+		if _, err := h.st.DB().Exec("UPDATE devices SET last_seen = ? WHERE id = '555'", time.Now().Unix()-int64(sec)); err != nil {
+			t.Fatal(err)
+		}
+		d, err := h.st.Device("555")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d.Online
+	}
+	if !silentFor(30) || silentFor(100) {
+		t.Fatal("usual pace: online for 45 seconds after a heartbeat")
+	}
+	push := func(v string) {
+		t.Helper()
+		if code, raw, _ := h.admin(root, "PUT", "/console/api/settings", map[string]any{"strategy": map[string]string{optIdleHeartbeat: v}}); code != 200 {
+			t.Fatalf("push the option: %d %s", code, raw)
+		}
+	}
+	push("60")
+	if !silentFor(100) || silentFor(200) || h.st.Counts().DevicesOnline != 0 {
+		t.Fatal("a heartbeat a minute: online for three minutes")
+	}
+	// The app keeps the value between 15 and 300 seconds; so does the server.
+	push("9000")
+	if !silentFor(800) || silentFor(1000) {
+		t.Fatal("the longest pace is 300 seconds")
+	}
+	push("5")
+	if !silentFor(30) || silentFor(100) {
+		t.Fatal("the shortest pace is the usual one")
+	}
+	// A server that starts with the option stored knows it at once.
+	push("120")
+	h.st.SetHeartbeatPace(0)
+	New(h.st, Config{Web: h.app.cfg.Web})
+	if !silentFor(300) {
+		t.Fatal("pace after a restart")
+	}
+}

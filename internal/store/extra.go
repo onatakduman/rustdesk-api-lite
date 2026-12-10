@@ -44,19 +44,27 @@ func (s *Store) SetDeviceOwner(id string, userID int64) error {
 	return err
 }
 
-// DeviceGroups lists the group names in use among the devices a user may see (0 = all).
-func (s *Store) DeviceGroups(userID int64) []string {
-	rows, err := s.db.Query("SELECT DISTINCT group_name FROM devices WHERE group_name <> '' AND (? = 0 OR user_id = ?) ORDER BY group_name COLLATE NOCASE", userID, userID)
+// DeviceGroups lists the group names in use among the devices of these users (nil = all devices).
+func (s *Store) DeviceGroups(userIDs []int64) []string {
+	rows, err := s.db.Query("SELECT DISTINCT group_name, COALESCE(user_id, 0) FROM devices WHERE group_name <> '' ORDER BY group_name COLLATE NOCASE")
 	if err != nil {
 		return nil
 	}
 	defer rows.Close()
+	want := map[int64]bool{}
+	for _, id := range userIDs {
+		want[id] = true
+	}
 	out := []string{}
+	seen := map[string]bool{}
 	for rows.Next() {
 		var g string
-		if rows.Scan(&g) == nil {
-			out = append(out, g)
+		var owner int64
+		if rows.Scan(&g, &owner) != nil || (userIDs != nil && !want[owner]) || seen[g] {
+			continue
 		}
+		seen[g] = true
+		out = append(out, g)
 	}
 	return out
 }

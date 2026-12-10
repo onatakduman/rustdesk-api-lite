@@ -13,7 +13,7 @@ import (
 )
 
 // This file is the API the RustDesk client itself calls. Shapes follow what
-// the open-source client (1.2.x – 1.5.x) sends and parses; see docs/client-api-contract.md.
+// the open-source client (1.2.x – 1.5.5) sends and parses; see docs/client-api-contract.md.
 
 // maxPeersPerBook is reported to the client as the size limit of one address book.
 const maxPeersPerBook = 5000
@@ -131,7 +131,7 @@ func (s *Server) authBody(r *http.Request, u *store.User, id, uuid string, dev d
 	if err != nil {
 		return nil, err
 	}
-	s.st.AssignDevice(id, u.ID)
+	s.assignDevice(r, id, uuid, u.ID)
 	return map[string]any{"type": "access_token", "access_token": tok, "user": s.userPayload(u)}, nil
 }
 
@@ -184,8 +184,13 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		if code == "" {
 			code = in.Code
 		}
+		if s.fails.blocked("ip:"+s.clientIP(r), "user:"+strings.ToLower(u.Username)) {
+			writeJSON(w, http.StatusOK, map[string]string{"error": "too many failed attempts, try again in a few minutes"})
+			return
+		}
 		ok := s.totpAccept(u.ID, code)
 		s.tfa.settle(in.Secret, ok)
+		s.codeChecked(r, in.Username, u, ok)
 		entry.UserID, entry.Username, entry.OK = u.ID, u.Username, ok
 		s.st.AddLoginLog(entry)
 		if !ok {
@@ -237,7 +242,7 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	if tok := bearer(r); tok != "" {
 		if _, t, err := s.st.UserByToken(tok); err == nil {
 			s.st.DeleteToken(tok)
-			s.st.AssignDevice(t.DeviceID, 0)
+			s.st.ReleaseDevice(t.DeviceID, t.UserID)
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{})
@@ -742,6 +747,11 @@ func (s *Server) handleAuditConn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a := &store.ConnAudit{DeviceID: id, ConnID: connID, Type: int(jsonInt(in["type"]))}
+	if action, _ := in["action"].(string); action == "new" {
+		// Connection numbers start again when the app restarts: a session left
+		// open by a crash must not take in the next one with the same number.
+		_ = s.st.ConnClosed(id, connID)
+	}
 	if n, ok := in["session_id"].(json.Number); ok && n.String() != "0" {
 		a.SessionID = n.String()
 	}

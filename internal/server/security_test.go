@@ -233,7 +233,8 @@ func bodyOf(res *http.Response) string { raw, _ := io.ReadAll(res.Body); return 
 
 func cookieOf(res *http.Response, name string) string {
 	for _, c := range res.Cookies() {
-		if c.Name == name && c.MaxAge >= 0 {
+		// oidcCookie stands for the cookie of whichever sign-in the answer started.
+		if (c.Name == name || (name == oidcCookie && strings.HasPrefix(c.Name, oidcCookie+"-"))) && c.MaxAge >= 0 {
 			return c.Name + "=" + c.Value
 		}
 	}
@@ -327,9 +328,15 @@ func TestProviderSignIn(t *testing.T) {
 	if res := h.nav("GET", "/api/oidc/callback?code=bob&state="+state, nil); res.StatusCode != 400 || signedIn(res) {
 		t.Fatalf("answer in a browser that did not start the sign-in: %d", res.StatusCode)
 	}
-	if res := h.nav("GET", "/api/oidc/callback?code=bob&state="+state, nil, "Cookie", oidcCookie+"=something-else"); res.StatusCode != 400 {
+	if res := h.nav("GET", "/api/oidc/callback?code=bob&state="+state, nil, "Cookie", oidcCookieName(state)+"=something-else"); res.StatusCode != 400 {
 		t.Fatalf("answer with another sign-in's cookie: %d", res.StatusCode)
 	}
+	// A second sign-in started meanwhile in the same browser does not undo this one.
+	_, second := start()
+	if res := h.nav("GET", "/api/oidc/callback?code=bob&state="+state, nil, "Cookie", second); res.StatusCode != 400 {
+		t.Fatalf("answer with only the other sign-in's cookie: %d", res.StatusCode)
+	}
+	cookie += "; " + second
 	// ... and still works there afterwards: bob is linked by his verified address.
 	res := h.nav("GET", "/api/oidc/callback?code=bob&state="+state, nil, "Cookie", cookie)
 	if !signedIn(res) || !linked("s-bob") {
@@ -401,19 +408,46 @@ func TestAppSignInThroughProviderIsConfirmed(t *testing.T) {
 	if res.Header.Get("X-Frame-Options") != "DENY" {
 		t.Fatal("the question must not be shown in a frame")
 	}
-	// Another site cannot press the button.
-	form := url.Values{"code": {code}}
-	if res := h.nav("POST", "/oidc/login", form, "Origin", "https://evil.example"); res.StatusCode != 403 {
+	if res.Header.Get("Referrer-Policy") != "same-origin" {
+		t.Fatal("the page must let the browser name its origin with the form")
+	}
+	ask := cookieOf(res, oidcAskCookie)
+	_, nonce, _ := strings.Cut(page, `name="nonce" value="`)
+	nonce, _, _ = strings.Cut(nonce, `"`)
+	if ask != oidcAskCookie+"="+nonce || len(nonce) < 16 {
+		t.Fatalf("the page must carry the value of its cookie: %q %q", ask, nonce)
+	}
+	// Another site cannot press the button: it is named by the browser, or it
+	// lacks the value of the page, or the cookie that goes with it.
+	form := url.Values{"code": {code}, "nonce": {nonce}}
+	if res := h.nav("POST", "/oidc/login", form, "Origin", "https://evil.example", "Cookie", ask); res.StatusCode != 403 {
 		t.Fatalf("form sent by another site: %d", res.StatusCode)
 	}
-	if res := h.nav("POST", "/oidc/login", form, "Sec-Fetch-Site", "cross-site"); res.StatusCode != 403 {
+	if res := h.nav("POST", "/oidc/login", form, "Sec-Fetch-Site", "cross-site", "Cookie", ask); res.StatusCode != 403 {
 		t.Fatalf("cross-site form: %d", res.StatusCode)
+	}
+	if res := h.nav("POST", "/oidc/login", form, "Origin", "null"); res.StatusCode != 403 {
+		t.Fatalf("form without the cookie of the page: %d", res.StatusCode)
+	}
+	if res := h.nav("POST", "/oidc/login", url.Values{"code": {code}, "nonce": {"guessed-guessed-guessed"}}, "Origin", "null", "Cookie", ask); res.StatusCode != 403 {
+		t.Fatalf("form with a guessed value: %d", res.StatusCode)
+	}
+	if res := h.nav("POST", "/oidc/login", url.Values{"code": {code}}, "Origin", h.srv.URL, "Sec-Fetch-Site", "same-origin", "Cookie", ask); res.StatusCode != 403 {
+		t.Fatalf("form without the value of the page: %d", res.StatusCode)
 	}
 	if poll()["access_token"] != nil {
 		t.Fatal("signed in before anyone agreed")
 	}
-	// The person agrees on the page itself.
-	res = h.nav("POST", "/oidc/login", form, "Origin", h.srv.URL, "Sec-Fetch-Site", "same-origin")
+	// A second look at the page keeps the value, so two open pages both work.
+	if again := h.nav("GET", "/oidc/login?code="+code, nil, "Cookie", ask); !strings.Contains(bodyOf(again), `value="`+nonce+`"`) {
+		t.Fatal("the value changed for a browser that already has one")
+	}
+	// The person agrees on the page itself. Browsers that withhold the referrer
+	// send "Origin: null" with the form (v0.2.0 refused exactly that click).
+	if res := h.nav("POST", "/oidc/login", form, "Origin", "null", "Sec-Fetch-Site", "same-origin", "Cookie", ask); res.StatusCode != 303 || !strings.HasPrefix(res.Header.Get("Location"), idp.URL+"/authorize?") {
+		t.Fatalf("click in a browser that sends Origin: null: %d %q", res.StatusCode, res.Header.Get("Location"))
+	}
+	res = h.nav("POST", "/oidc/login", form, "Origin", h.srv.URL, "Sec-Fetch-Site", "same-origin", "Cookie", ask)
 	loc, _ := url.Parse(res.Header.Get("Location"))
 	cookie := cookieOf(res, oidcCookie)
 	if res.StatusCode != 303 || !strings.HasPrefix(res.Header.Get("Location"), idp.URL+"/authorize?") || cookie == "" {
@@ -433,7 +467,7 @@ func TestAppSignInThroughProviderIsConfirmed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res := h.nav("POST", "/oidc/login", url.Values{"code": {sess.Code}}); res.StatusCode != 400 {
+	if res := h.nav("POST", "/oidc/login", url.Values{"code": {sess.Code}, "nonce": {nonce}}, "Cookie", ask); res.StatusCode != 400 {
 		t.Fatalf("console sign-in through the app's form: %d", res.StatusCode)
 	}
 }

@@ -235,7 +235,7 @@ func TestInviteLinkWithProvider(t *testing.T) {
 		if !strings.HasPrefix(m["url"].(string), idp.URL+"/authorize?") || to.Query().Get("state") == "" {
 			t.Fatalf("provider address: %s", raw)
 		}
-		return to.Query().Get("state"), oidcCookie + "=" + to.Query().Get("state")
+		return to.Query().Get("state"), oidcCookieName(to.Query().Get("state")) + "=" + to.Query().Get("state")
 	}
 	if code, _, _ := h.open("/console/api/invite/provider", map[string]string{"token": "wrong", "provider": "corp"}); code != 404 {
 		t.Fatalf("wrong link: %d", code)

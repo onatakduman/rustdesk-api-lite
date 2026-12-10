@@ -6,6 +6,8 @@ Cross-check: `lejianwen/rustdesk-api` `master` = `c5687e150615bfb00d9d105f0883a2
 All `path:line` citations are relative to the rustdesk repo unless prefixed `hbb_common/` or `lejianwen/`.
 Everything below was read from source; nothing was run against a server. Items I could not confirm are listed in section 13.
 
+**Still current for 1.5.5** (tag `1.5.5` = commit `c8fcee54fa301850cbe22190e0c2dc38ba4f67bf`, `libs/hbb_common` = `4aa4ed26519b15ede45ca3fa5b955c687b4cd3ae`): the differences that an API server can notice are in section 14. Line numbers below are those of 1.5.3.
+
 ---
 
 ## 1. Conventions that apply to every endpoint
@@ -743,3 +745,19 @@ lejianwen-only routes not used by the official client: `/api/server-config`, `/a
 - What real RustDesk Server Pro returns (exact error strings, extra fields, `licensed_devices`, `strategy.extra`) is unknown; only what the client parses is documented.
 - Default values of local options `enable-flutter-http-on-rust`, `allow-ask-for-note`, `sync-ab-with-recent-sessions` were not looked up.
 - `res/*.py` admin scripts and the legacy Sciter UI (apart from its API calls in `src/ui/index.tis:1541-1677`, `src/ui/ab.tis:646-672`) were not analysed.
+
+---
+
+## 14. From 1.5.3 to 1.5.5
+
+Read from `git diff 1.5.3 1.5.5` of rustdesk/rustdesk and of the `libs/hbb_common` commits named at the top. The files that hold the account, address-book and group calls are unchanged between the two tags: `flutter/lib/models/user_model.dart`, `ab_model.dart`, `group_model.dart`, `flutter/lib/common/hbbs/hbbs.dart`, `flutter/lib/utils/http_service.dart`, `src/hbbs_http/account.rs` (OIDC), and so is `protos/rendezvous.proto` (online query). No endpoint was added or removed. What did change:
+
+| Where | Change | For an API server |
+|---|---|---|
+| `src/hbbs_http/sync.rs`, heartbeat (7.1) | The pause between heartbeats of an idle device is no longer a fixed 15 s: option `api-idle-heartbeat-interval-seconds`, read from the device's options, parsed as an integer and kept between **15 and 300**; empty or unreadable = 15. With incoming connections the pace stays one heartbeat per 3 s tick. A change of the API URL sends a heartbeat at once | "Online" must not be tied to 15 s when this option is set. The option is an ordinary device option, so it can travel in `strategy.config_options` |
+| `src/hbbs_http/sync.rs`, sysinfo (7.2) | `preset-address-book-password` is **no longer sent**; the other `preset-*` keys are unchanged | A device of 1.5.5 cannot enrol itself with a shared password any more; `--assign … --address_book_password` (10.2) is unchanged |
+| `flutter/lib/common/widgets/login.dart` (3.1, 3.2) | Built-in option `hide-account-password-login` = `Y` (custom clients) removes the user name and password fields. The dialog then shows only the provider buttons from `/api/login-options`, a progress bar while that call runs, and the text `username-login-disabled-oidc-unavailable` when it returns no provider | With such a client `/api/login-options` is the only way in: an empty list locks everybody out |
+| `hbb_common/src/lib.rs` | `ver` in the heartbeat: 1.5.5 → `1005050` | none |
+| `src/client.rs`, `src/rendezvous_mediator.rs` | Connection internals (KCP flag in the connection metadata, faster retry on macOS, `hide-toolbar-*` options) | none |
+
+Unchanged and still worth knowing for 1.5.5: a connection to a device on another server (`id@host?key=…`, `id@public`) sends an **empty** token to that server (`src/client.rs`, `other_server`), whatever account the app is signed in to. RustDesk's own public servers refuse controllers that are not signed in to RustDesk's own account service ("this public server currently requires users to log in before connecting", https://github.com/rustdesk/rustdesk/wiki/Login-required-for-public-server), so `id@public` fails from an app that uses a self-hosted server. No API server can change that; the app has to be switched to the public servers and signed in there.

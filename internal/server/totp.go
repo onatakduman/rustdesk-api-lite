@@ -142,6 +142,11 @@ func (s *Server) cTOTPEnable(c *consoleCtx) {
 	if !c.body(&in) {
 		return
 	}
+	if c.user.HasTOTP {
+		// Replacing the secret would get around the code that turning it off asks for.
+		c.fail(http.StatusConflict, "two-step sign-in is already on; turn it off first")
+		return
+	}
 	step, ok := totpStep(in.Secret, in.Code)
 	if !ok {
 		c.fail(http.StatusBadRequest, "that code does not match; check the clock of your phone and try again")

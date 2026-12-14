@@ -1,5 +1,24 @@
 # Changelog
 
+## v0.2.2
+
+Updating from the console. Install this release once more with the install
+script; after that, new releases are installed from Settings, Updates.
+
+- Updating from the console: Settings, Updates checks GitHub for a newer
+  release and, with **Update now**, installs it and restarts the server; the
+  page reloads with the new version. The service still cannot write its
+  binary: the button leaves a request, and a root unit set up by the install
+  script (`rustdesk-api-lite-update.path` and `.service`) downloads the
+  release, checks its checksum, makes sure it starts, puts it in place and
+  restarts the service. Only releases newer than the one running are
+  installed, only administrators can ask, and the server asks GitHub only when
+  the button is pressed. The result shows in the console and in the change
+  log. Run the install script once more to set it up; `RDL_UPDATER=off`
+  leaves it out. Not for Docker, where the image is pulled as before
+- New command `rustdesk-api-lite update` and option `-update-dir`
+  (`RDL_UPDATE_DIR`), used by the updater
+
 ## v0.2.1
 
 Checked against RustDesk 1.5.5, a fix for signing in through a provider from

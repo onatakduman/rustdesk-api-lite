@@ -33,17 +33,21 @@ The script exits non-zero on failure and ends with lines to parse:
 
 ```
 status=installed            # or upgraded, uninstalled, failed
-version=v0.2.0
+version=v0.2.2
 url=http://127.0.0.1:21114
 health=http://127.0.0.1:21114/healthz
 service=rustdesk-api-lite
 settings=/etc/rustdesk-api-lite.env
+updater=on                  # off with RDL_UPDATER=off
 admin_user=admin            # first install only
 admin_password=…            # first install only, shown once: hand it to the user
 ```
 
 Running it again upgrades. `… | sudo sh -s -- uninstall` removes the service
-and keeps the data.
+and keeps the data. With the updater on, an administrator can also update
+from the console (Settings, Updates); its result is in
+`/var/lib/rustdesk-api-lite/update-status.json` and
+`journalctl -u rustdesk-api-lite-update`.
 
 ### Docker
 
@@ -101,6 +105,11 @@ the link to the user, who chooses the password; you never see one.
   Responses to the app are strict: address-book changes and audit reports
   answer 200 with an empty body, and nothing may answer 5xx.
 - Code, comments and commit messages are in English.
+- Updating from the console: the service never writes its binary. It leaves
+  `update-request` in `RDL_UPDATE_DIR`; the root units
+  `deploy/rustdesk-api-lite-update.{path,service}` run `rustdesk-api-lite update`
+  (`internal/update`), which installs only checksummed, newer releases of this
+  repository. Keep that split when changing either side.
 - A release is a pushed tag `vX.Y.Z` plus a `## vX.Y.Z` section in
   `CHANGELOG.md`; the workflow builds and publishes the archives and the
   Docker image (`ghcr.io/onatakduman/rustdesk-api-lite` and `iamonat/rustdesk-api-lite`

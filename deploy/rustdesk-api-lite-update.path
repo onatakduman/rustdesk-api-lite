@@ -1,0 +1,11 @@
+# The updater of rustdesk-api-lite, part 1 of 3: starts rustdesk-api-lite-update.service
+# when an administrator asks for an update in the console. Installed by install.sh.
+[Unit]
+Description=RustDesk API Lite: wait for an update request from the console
+
+[Path]
+PathExists=/var/lib/rustdesk-api-lite/update-request
+Unit=rustdesk-api-lite-update.service
+
+[Install]
+WantedBy=multi-user.target

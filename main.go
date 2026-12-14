@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"time"
@@ -22,6 +23,7 @@ import (
 	"github.com/onatakduman/rustdesk-api-lite/internal/importer"
 	"github.com/onatakduman/rustdesk-api-lite/internal/server"
 	"github.com/onatakduman/rustdesk-api-lite/internal/store"
+	"github.com/onatakduman/rustdesk-api-lite/internal/update"
 )
 
 //go:embed web
@@ -45,12 +47,17 @@ Usage:
   rustdesk-api-lite config set <name> <value> name: public-url, id-server, relay-server, key
   rustdesk-api-lite import-lejianwen <file>   import users, address books and devices from a
                                               lejianwen/rustdesk-api SQLite database
+  rustdesk-api-lite update -update-dir <dir> [-restart <unit>]
+                                              install the release the console asked for (run as
+                                              root by rustdesk-api-lite-update.service)
   rustdesk-api-lite version
 
 Options (flag or environment variable):
   -db <path>         RDL_DB           database file (default ./data/rustdesk-api-lite.db)
   -listen <addr>     RDL_LISTEN       listen address (default 127.0.0.1:21114)
   -trust-proxy       RDL_TRUST_PROXY  trust X-Forwarded-* headers (set behind a reverse proxy)
+  -update-dir <dir>  RDL_UPDATE_DIR   where the console leaves update requests for the updater
+                                      (set by the install script; empty: no updates from the console)
 
 Seeded into the settings on first start, editable in the console afterwards:
   RDL_PUBLIC_URL, RDL_ID_SERVER, RDL_RELAY_SERVER, RDL_KEY
@@ -78,6 +85,8 @@ func main() {
 	admin := fl.Bool("admin", false, "")
 	invite := fl.Bool("invite", false, "")
 	hours := fl.Int("hours", 0, "")
+	updateDir := fl.String("update-dir", env("RDL_UPDATE_DIR", ""), "")
+	restart := fl.String("restart", "", "")
 
 	// Flags may come before or after the positional arguments.
 	var pos []string
@@ -105,7 +114,9 @@ func main() {
 
 	switch cmd {
 	case "serve":
-		serve(open(), *listen, *trust)
+		serve(open(), *listen, *trust, *updateDir)
+	case "update":
+		updateCmd(*updateDir, *restart)
 	case "user":
 		userCmd(open(), pos, *admin, *invite, *hours)
 	case "invite":
@@ -144,7 +155,7 @@ func main() {
 	}
 }
 
-func serve(st *store.Store, listen string, trust bool) {
+func serve(st *store.Store, listen string, trust bool, updateDir string) {
 	defer st.Close()
 	for key, envKey := range map[string]string{"public_url": "RDL_PUBLIC_URL", "id_server": "RDL_ID_SERVER", "relay_server": "RDL_RELAY_SERVER", "server_key": "RDL_KEY"} {
 		if v := os.Getenv(envKey); v != "" && st.Setting(key) == "" {
@@ -169,7 +180,7 @@ func serve(st *store.Store, listen string, trust bool) {
 	if err != nil {
 		log.Fatal(err)
 	}
-	app := server.New(st, server.Config{TrustProxy: trust, Web: web})
+	app := server.New(st, server.Config{TrustProxy: trust, Web: web, UpdateDir: updateDir})
 	go app.Maintain()
 	srv := &http.Server{
 		Addr:              listen,
@@ -190,6 +201,27 @@ func serve(st *store.Store, listen string, trust bool) {
 	log.Printf("rustdesk-api-lite %s listening on http://%s", server.Version, listen)
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal(err)
+	}
+}
+
+// updateCmd is the updater: rustdesk-api-lite-update.service runs it as root
+// when the console has left a request in dir.
+func updateCmd(dir, restart string) {
+	if dir == "" {
+		log.Fatal("usage: rustdesk-api-lite update -update-dir <dir> [-restart <unit>]")
+	}
+	bin, err := os.Executable()
+	if err == nil {
+		bin, err = filepath.EvalSymlinks(bin)
+	}
+	if err != nil {
+		log.Fatalf("update: cannot find this binary: %v", err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	in := &update.Installer{Client: &http.Client{Timeout: 5 * time.Minute}, BaseURL: update.DownloadURL, Binary: bin, GOOS: runtime.GOOS, GOARCH: runtime.GOARCH}
+	if err := update.Run(ctx, dir, server.Version, restart, in); err != nil {
+		log.Fatalf("update: %v", err)
 	}
 }
 

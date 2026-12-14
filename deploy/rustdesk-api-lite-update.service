@@ -1,0 +1,25 @@
+# The updater of rustdesk-api-lite, part 2 of 3: installs the release the console asked
+# for and restarts the service. It runs as root because it replaces the binary in
+# /usr/local/bin, which the service user cannot write. It installs only releases of
+# github.com/onatakduman/rustdesk-api-lite whose checksum matches, and only one newer
+# than the version installed. The result is in /var/lib/rustdesk-api-lite/update-status.json
+# and in: journalctl -u rustdesk-api-lite-update
+[Unit]
+Description=RustDesk API Lite: install the update the console asked for
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/rustdesk-api-lite update -update-dir /var/lib/rustdesk-api-lite -restart rustdesk-api-lite.service
+TimeoutStartSec=10min
+ProtectSystem=full
+ReadWritePaths=/usr/local/bin /var/lib/rustdesk-api-lite
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+NoNewPrivileges=yes

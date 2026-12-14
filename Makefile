@@ -24,7 +24,7 @@ release:
 		mkdir -p dist/stage/$$name; \
 		CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch go build -trimpath -ldflags "$(LDFLAGS)" -o dist/stage/$$name/rustdesk-api-lite$$exe .; \
 		cp README.md LICENSE CHANGELOG.md dist/stage/$$name/; \
-		if [ $$os = linux ]; then cp deploy/rustdesk-api-lite.service install.sh dist/stage/$$name/; fi; \
+		if [ $$os = linux ]; then cp deploy/rustdesk-api-lite.service deploy/rustdesk-api-lite-update.path deploy/rustdesk-api-lite-update.service deploy/rustdesk-api-lite-update.conf install.sh dist/stage/$$name/; fi; \
 		if [ $$os = windows ]; then (cd dist/stage && zip -qr ../$$name.zip $$name); \
 		else tar -C dist/stage -czf dist/$$name.tar.gz $$name; fi; \
 		echo "built $$name"; \

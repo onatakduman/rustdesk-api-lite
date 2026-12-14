@@ -15,4 +15,6 @@ jobs:
           curl -fsSL https://raw.githubusercontent.com/${{ github.repository }}/main/install.sh | sudo sh | tee out.txt
           grep -qx 'status=installed' out.txt
           grep -q '^version=v' out.txt
+          grep -qx 'updater=on' out.txt
+          systemctl is-active --quiet rustdesk-api-lite-update.path
           curl -fsS http://127.0.0.1:21114/healthz

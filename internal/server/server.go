@@ -29,6 +29,11 @@ type Config struct {
 	TrustProxy bool
 	// Web is the console's static files.
 	Web fs.FS
+	// UpdateDir is where the console leaves update requests for the updater
+	// (internal/update) and reads its status. Empty: no updates from the console.
+	UpdateDir string
+	// UpdateLatestURL replaces GitHub's address of the newest release; for tests.
+	UpdateLatestURL string
 }
 
 // Server is the HTTP application.
@@ -43,6 +48,7 @@ type Server struct {
 	tfa    *challenges
 	online *onlineCache
 	newDev *regLimiter
+	upd    updateCache
 }
 
 // New builds the application.

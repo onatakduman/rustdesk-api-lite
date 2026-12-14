@@ -7,6 +7,11 @@
 # Run it again to upgrade: the binary is replaced and the service restarted; the
 # database, the settings file and an existing service file are left alone.
 #
+# It also installs the updater, with which an administrator updates from the console
+# (Settings, Updates): a path unit waits for the console's request and a root unit
+# installs the release and restarts the service. Its three files are replaced on
+# every run. RDL_UPDATER=off leaves it out, and removes it when it is there.
+#
 #   ... | sudo sh -s -- uninstall      stops and removes the service; the data stays
 #
 # Environment:
@@ -19,6 +24,7 @@
 #   RDL_RELAY_SERVER  your hbbr
 #   RDL_KEY           the public key of hbbs (the content of id_ed25519.pub)
 # The last five are written to /etc/rustdesk-api-lite.env on the first install.
+#   RDL_UPDATER       off: no updates from the console (default: on)
 set -eu
 
 REPO=onatakduman/rustdesk-api-lite
@@ -27,6 +33,9 @@ UNIT=/etc/systemd/system/rustdesk-api-lite.service
 ENV_FILE=/etc/rustdesk-api-lite.env
 DATA_DIR=/var/lib/rustdesk-api-lite
 SERVICE=rustdesk-api-lite
+UPD_PATH=/etc/systemd/system/rustdesk-api-lite-update.path
+UPD_UNIT=/etc/systemd/system/rustdesk-api-lite-update.service
+UPD_DROPIN=/etc/systemd/system/rustdesk-api-lite.service.d/update.conf
 
 say() { printf '%s\n' "$*"; }
 die() {
@@ -39,7 +48,14 @@ die() {
 [ "$(uname -s)" = Linux ] || die "this script is for Linux; the README covers other systems"
 command -v systemctl >/dev/null 2>&1 || die "systemd is needed; the README shows Docker and a start by hand"
 
+remove_updater() {
+    systemctl disable --now rustdesk-api-lite-update.path >/dev/null 2>&1 || true
+    rm -f "$UPD_PATH" "$UPD_UNIT" "$UPD_DROPIN"
+    rmdir "${UPD_DROPIN%/*}" 2>/dev/null || true
+}
+
 if [ "${1:-}" = uninstall ]; then
+    remove_updater
     systemctl disable --now "$SERVICE" >/dev/null 2>&1 || true
     rm -f "$BIN" "$UNIT"
     systemctl daemon-reload
@@ -66,6 +82,7 @@ if [ -n "${RDL_BINARY:-}" ]; then
     [ -f "$RDL_BINARY" ] || die "$RDL_BINARY not found"
     cp "$RDL_BINARY" "$tmp/$SERVICE"
     unit_src=${RDL_UNIT:-deploy/rustdesk-api-lite.service}
+    upd_src=$(dirname "$unit_src")
 else
     name=rustdesk-api-lite-linux-$arch
     if [ -n "${RDL_VERSION:-}" ]; then
@@ -80,6 +97,7 @@ else
     tar -C "$tmp" -xzf "$tmp/$name.tar.gz"
     cp "$tmp/$name/$SERVICE" "$tmp/$SERVICE"
     unit_src=$tmp/$name/rustdesk-api-lite.service
+    upd_src=$tmp/$name
 fi
 
 status=upgraded
@@ -91,6 +109,21 @@ if [ -f "$UNIT" ]; then
 else
     [ -f "$unit_src" ] || die "service file $unit_src not found"
     install -m 644 "$unit_src" "$UNIT"
+fi
+# The updater comes with the release; an older release has none, and its binary
+# could not run it.
+updater=off
+if [ "${RDL_UPDATER:-on}" != off ] &&
+    [ -f "$upd_src/rustdesk-api-lite-update.path" ] &&
+    [ -f "$upd_src/rustdesk-api-lite-update.service" ] &&
+    [ -f "$upd_src/rustdesk-api-lite-update.conf" ]; then
+    install -m 644 "$upd_src/rustdesk-api-lite-update.path" "$UPD_PATH"
+    install -m 644 "$upd_src/rustdesk-api-lite-update.service" "$UPD_UNIT"
+    mkdir -p "${UPD_DROPIN%/*}"
+    install -m 644 "$upd_src/rustdesk-api-lite-update.conf" "$UPD_DROPIN"
+    updater=on
+else
+    remove_updater
 fi
 if [ ! -f "$ENV_FILE" ]; then
     {
@@ -106,6 +139,9 @@ fi
 systemctl daemon-reload
 systemctl enable "$SERVICE" >/dev/null 2>&1
 systemctl restart "$SERVICE"
+if [ "$updater" = on ]; then
+    systemctl enable --now rustdesk-api-lite-update.path >/dev/null 2>&1 || die "the updater could not be started; look at: systemctl status rustdesk-api-lite-update.path"
+fi
 
 # Where it listens: the settings file wins over the service file, as it does for the service.
 listen=$({
@@ -141,6 +177,7 @@ say "url=$url"
 say "health=$url/healthz"
 say "service=$SERVICE"
 say "settings=$ENV_FILE"
+say "updater=$updater"
 if [ "$status" = installed ] && [ -n "$password" ]; then
     say "admin_user=admin"
     say "admin_password=$password"

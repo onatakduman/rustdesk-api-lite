@@ -99,6 +99,10 @@ a service user and starts the service on `127.0.0.1:21114`. It asks nothing
 and prints the admin password of the first start. Run it again to upgrade; the
 database, your settings and your service file are left alone.
 
+It also sets up updating from the console: under Settings, Updates, an
+administrator checks for a new release and installs it with one button. See
+[Updating](#updating).
+
 ### Unattended, for scripts and AI agents
 
 Give the server its settings up front and read the result from the last lines:
@@ -114,7 +118,7 @@ curl -fsSL https://raw.githubusercontent.com/onatakduman/rustdesk-api-lite/main/
 
 ```
 status=installed
-version=v0.2.1
+version=v0.2.2
 url=http://127.0.0.1:21114
 health=http://127.0.0.1:21114/healthz
 service=rustdesk-api-lite
@@ -124,7 +128,7 @@ admin_password=…
 ```
 
 `status` is `installed`, `upgraded`, `uninstalled` or `failed`, and the exit
-code is non-zero on failure. `RDL_VERSION=v0.2.1` pins a release and
+code is non-zero on failure. `RDL_VERSION=v0.2.2` pins a release and
 `RDL_LISTEN` moves the port. [AGENTS.md](AGENTS.md) has the whole procedure
 for an agent, from picking the method to handing over the client configuration.
 
@@ -139,14 +143,14 @@ docker logs rustdesk-api-lite 2>&1 | grep 'First start'     # the admin password
 
 Every release is published as an image for x86-64 and ARM64, here on GitHub's
 registry and on Docker Hub as `iamonat/rustdesk-api-lite`. `latest` is the
-newest release; a tag such as `:v0.2.1` pins one. To upgrade, pull the image
+newest release; a tag such as `:v0.2.2` pins one. To upgrade, pull the image
 and create the container again; the data stays in the volume. The `RDL_*`
 settings below work as `-e` options.
 
 To build the image yourself instead:
 
 ```sh
-docker build -t rustdesk-api-lite https://github.com/onatakduman/rustdesk-api-lite.git#v0.2.1
+docker build -t rustdesk-api-lite https://github.com/onatakduman/rustdesk-api-lite.git#v0.2.2
 ```
 
 ### From a release archive
@@ -241,6 +245,7 @@ its own.
 | `-db` | `RDL_DB` | `./data/rustdesk-api-lite.db` | database file |
 | `-listen` | `RDL_LISTEN` | `127.0.0.1:21114` | listen address |
 | `-trust-proxy` | `RDL_TRUST_PROXY` | off | trust `X-Forwarded-*` |
+| `-update-dir` | `RDL_UPDATE_DIR` | none | where the console leaves update requests; set by the install script |
 
 `RDL_PUBLIC_URL`, `RDL_ID_SERVER`, `RDL_RELAY_SERVER` and `RDL_KEY` fill the
 settings on the first start; later they are changed in the console or with
@@ -269,6 +274,25 @@ database:
 ```sh
 sudo -u rustdesk-api-lite rustdesk-api-lite config -db /var/lib/rustdesk-api-lite/rustdesk-api-lite.db
 ```
+
+### Updating
+
+With the install script, an administrator updates from the console: Settings,
+Updates, **Check for updates**, then **Update now**. The page reloads when the
+server is back with the new version, usually within a minute.
+
+The service itself cannot replace its binary. The button leaves a request in
+`/var/lib/rustdesk-api-lite`; `rustdesk-api-lite-update.path` sees it and starts
+`rustdesk-api-lite-update.service`, which runs as root, downloads the release
+from this repository's GitHub releases, checks it against `SHA256SUMS`, makes
+sure the new binary starts and names that release, puts it in place and
+restarts the service. It installs only a release newer than the one running,
+and the server asks GitHub only when the button is pressed. The result shows in
+the console and in `journalctl -u rustdesk-api-lite-update`.
+
+Running the install script again updates as before. `RDL_UPDATER=off` installs
+without the updater (and removes it), after which the console only shows
+whether a newer release exists. With Docker, pull the new image instead.
 
 ### Uninstall
 
@@ -311,6 +335,12 @@ The data stays in `/var/lib/rustdesk-api-lite` and the settings in
 - The password of the mail server and the secrets of sign-in providers are
   stored as plain text in the database, like every setting; protect the file.
 - The console uses an HttpOnly cookie; changes need a same-origin request.
+- Updating from the console runs a root service that replaces the binary. It
+  takes only a version number from the service, installs only releases of
+  this repository that match their published checksums and are newer than the
+  one running, and only an administrator can ask for it. Trusting it means
+  trusting the GitHub releases of this repository, as the install script does.
+  `RDL_UPDATER=off` leaves it out.
 - Device reports (heartbeat, system information, logs) are unauthenticated by
   design of the RustDesk client. A device ID is bound to the first UUID that
   reports it; reports with another UUID are ignored. Someone who can reach the
@@ -361,7 +391,7 @@ The console is plain HTML, CSS and JavaScript in `web/`, embedded into the
 binary. There is no build step.
 
 Releases follow [semantic versioning](https://semver.org). Pushing a tag such
-as `v0.2.1` builds the archives and publishes the release with the matching
+as `v0.2.2` builds the archives and publishes the release with the matching
 section of [CHANGELOG.md](CHANGELOG.md) as its notes.
 
 ## References

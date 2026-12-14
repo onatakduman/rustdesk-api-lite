@@ -169,6 +169,17 @@ const TR = {
   'Optional. With it, invite links can be mailed; without it you pass them on yourself. The password is stored as plain text on this server. Leave the mail server empty to switch it off.': 'İsteğe bağlı. Açıkken davet bağlantıları e-postayla gönderilebilir; kapalıyken kendin iletirsin. Parola bu sunucuda düz metin olarak saklanır. Kapatmak için e-posta sunucusunu boş bırak.',
   'Address for the test': 'Deneme için adres',
   'Target': 'Hedef',
+  'Updates': 'Güncellemeler', 'Loading…': 'Yükleniyor…', 'Check for updates': 'Güncellemeleri denetle', 'Update now': 'Şimdi güncelle',
+  'This server runs {0}.': 'Bu sunucuda {0} çalışıyor.', '{0} is available.': '{0} çıktı.', 'What changed': 'Neler değişti',
+  'This is the newest release.': 'Bu en yeni sürüm.', 'An update is starting…': 'Güncelleme başlıyor…', 'Updating to {0}…': '{0} sürümüne güncelleniyor…',
+  'Last update: from {0} to {1}, {2}.': 'Son güncelleme: {0} → {1}, {2}.', 'The last update failed ({0}): {1}': 'Son güncelleme başarısız oldu ({0}): {1}',
+  'Update to {0} now? The server restarts, and the console is back after a minute or so.': 'Şimdi {0} sürümüne güncellensin mi? Sunucu yeniden başlar, konsol bir dakika kadar sonra geri gelir.',
+  'Updating to {0}. This page reloads when the server is back.': '{0} sürümüne güncelleniyor. Sunucu geri gelince bu sayfa yenilenir.',
+  'The server did not come back with {0} in three minutes. The updater writes to its log: journalctl -u rustdesk-api-lite-update': 'Sunucu üç dakika içinde {0} ile geri gelmedi. Güncelleyicinin kaydına bak: journalctl -u rustdesk-api-lite-update',
+  'Updates from the console are not set up on this server. Run the install script again to set them up; it updates the server as well.': 'Bu sunucuda konsoldan güncelleme kurulu değil. Kurmak için kurulum betiğini yeniden çalıştır; sunucuyu da günceller.',
+  'This server runs in a container. To update it, pull the new image and create the container again.': 'Bu sunucu bir konteynerde çalışıyor. Güncellemek için yeni imajı çekip konteyneri yeniden oluştur.',
+  'This build is not a release, so it is not updated from here. Install a release with the install script.': 'Bu derleme bir sürüm değil, buradan güncellenmez. Kurulum betiğiyle bir sürüm kur.',
+  'Update started': 'Güncelleme başlatıldı',
   'Default password': 'Varsayılan parola', 'Offered by the app for entries of this book that have no password of their own. Stored as plain text.': 'Bu defterde kendi parolası olmayan kayıtlar için uygulamanın kullandığı parola. Düz metin saklanır.', 'Version {0}': 'Sürüm {0}', 'More': 'Diğer', 'Sign-in': 'Giriş', 'Role': 'Rol', 'User': 'Kullanıcı',
 };
 let lang = localStorage.getItem('rdl-lang') || ((navigator.language || 'en').toLowerCase().startsWith('tr') ? 'tr' : 'en');
@@ -1000,6 +1011,68 @@ async function sessionsView(main) {
   for (const el of main.querySelectorAll('.copybox .mono')) el.style.wordBreak = 'break-all';
 }
 
+// ---------- updates ----------
+// The server asks GitHub only when "Check for updates" is pressed. "Update now" leaves a
+// request for the updater, a root service installed with the server, which installs the
+// release and restarts the server; the page waits for the new version and reloads.
+function updatePanel() {
+  const body = h('div', { class: 'pad' }, h('p', { class: 'muted' }, t('Loading…')));
+  const sec = h('section', { class: 'panel' }, h('header', null, h('h2', null, t('Updates'))), body);
+  const NOT_HERE = {
+    not_set_up: 'Updates from the console are not set up on this server. Run the install script again to set them up; it updates the server as well.',
+    docker: 'This server runs in a container. To update it, pull the new image and create the container again.',
+    not_release: 'This build is not a release, so it is not updated from here. Install a release with the install script.',
+  };
+  const last = st => {
+    if (!st) return null;
+    if (st.state === 'done') return h('p', { class: 'muted' }, t('Last update: from {0} to {1}, {2}.', st.from, st.to, when(st.at)));
+    if (st.state === 'running') return h('p', { class: 'muted' }, t('Updating to {0}…', st.to));
+    return h('p', { class: 'err' }, t('The last update failed ({0}): {1}', when(st.at), st.message || ''));
+  };
+  const show = (u, found) => {
+    const out = [h('p', null, t('This server runs {0}.', u.version))];
+    if (!u.enabled) out.push(h('p', { class: 'muted' }, t(NOT_HERE[u.reason] || NOT_HERE.not_set_up)));
+    out.push(last(u.status));
+    if (u.pending) out.push(h('p', { class: 'muted' }, t('An update is starting…')));
+    const rel = found || u.latest;
+    if (rel && u.newer) {
+      out.push(h('p', null, h('b', null, t('{0} is available.', rel.tag)), ' ', h('a', { href: rel.url, target: '_blank', rel: 'noopener' }, t('What changed'))));
+    } else if (rel) {
+      out.push(h('p', { class: 'muted' }, t('This is the newest release.')));
+    }
+    const check = h('button', { class: 'btn', type: 'button', onclick: async () => {
+      check.disabled = true;
+      try { const r = await api('POST', '/update/check'); show({ ...u, ...r }, r.latest); } catch (ex) { toast(ex.message); check.disabled = false; }
+    } }, t('Check for updates'));
+    const go = rel && u.newer && u.enabled && !u.pending && h('button', { class: 'btn primary', type: 'button', onclick: async () => {
+      if (!await confirmBox(t('Update to {0} now? The server restarts, and the console is back after a minute or so.', rel.tag), t('Update now'))) return;
+      try { await api('POST', '/update', { version: rel.tag }); } catch (ex) { toast(ex.message); return; }
+      waitFor(rel.tag);
+    } }, t('Update now'));
+    out.push(h('div', { class: 'row' }, go, check));
+    body.replaceChildren(...out.filter(Boolean));
+  };
+  // Waits for the server to answer with the new version, for at most three minutes.
+  const waitFor = tag => {
+    const msg = h('p', null, t('Updating to {0}. This page reloads when the server is back.', tag));
+    body.replaceChildren(msg);
+    const until = Date.now() + 180000;
+    const poll = async () => {
+      try {
+        const v = await (await fetch('/healthz', { cache: 'no-store' })).json();
+        if (v.version === tag) { location.reload(); return; }
+        const u = await api('GET', '/update');
+        if (u.status && u.status.state === 'failed' && u.status.to === tag && !u.pending) { show(u); return; }
+      } catch { /* restarting */ }
+      if (Date.now() < until) setTimeout(poll, 2000);
+      else msg.replaceWith(h('p', { class: 'err' }, t('The server did not come back with {0} in three minutes. The updater writes to its log: journalctl -u rustdesk-api-lite-update', tag)));
+    };
+    setTimeout(poll, 2000);
+  };
+  api('GET', '/update').then(u => show(u), ex => body.replaceChildren(h('p', { class: 'err' }, ex.message)));
+  return sec;
+}
+
 // ---------- logs ----------
 const logs = { tab: 'connections', offset: 0 };
 const CHANGES = { 'user.create': 'Account created', 'user.update': 'Account changed', 'user.delete': 'Account deleted', 'user.password': 'Password set', 'user.invite': 'Invite link made',
@@ -1007,7 +1080,7 @@ const CHANGES = { 'user.create': 'Account created', 'user.update': 'Account chan
   'group.save': 'Group saved', 'group.delete': 'Group deleted', 'book.create': 'Address book created', 'book.update': 'Address book changed', 'book.delete': 'Address book deleted',
   'book.shares': 'Sharing changed', 'device.update': 'Device changed', 'device.forget': 'Device forgotten', 'device.disconnect': 'Session on a device ended', 'session.end': 'Sign-in ended',
   'token.create': 'API token created', 'settings.update': 'Settings changed', 'provider.save': 'Sign-in provider saved', 'provider.delete': 'Sign-in provider deleted',
-  'server.command': 'Server command run', 'mail.test': 'Test e-mail sent' };
+  'server.command': 'Server command run', 'server.update': 'Update started', 'mail.test': 'Test e-mail sent' };
 const ALARMS = { 0: 'Blocked by the address whitelist', 1: 'More than 30 failed attempts', 2: 'Six failed attempts within a minute', 6: 'Repeated attempts from one IPv6 range',
   7: 'Terminal sign-in attempts throttled', 8: 'Too many terminal sign-ins at once', 9: 'Session went beyond its permission', 10: 'Blocked by the ID whitelist' };
 async function logsView(main) {
@@ -1089,6 +1162,7 @@ async function settingsView(main) {
         h('input', { type: 'text', name: 'cmd', class: 'mono grow', placeholder: 'h', 'aria-label': t('Command'), required: true, autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' }),
         h('button', { class: 'btn', type: 'submit' }, t('Run'))), outBox);
     panels.push(h('section', { class: 'panel' }, h('header', null, h('h2', null, t('Server commands'))), cmd));
+    panels.push(updatePanel());
     const m = cfg.mail;
     const mailForm = h('form', { class: 'pad', onsubmit: async e => {
       e.preventDefault();

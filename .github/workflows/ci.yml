@@ -23,6 +23,9 @@ jobs:
           sudo RDL_BINARY=dist/rustdesk-api-lite-linux-amd64 RDL_ID_SERVER=id.example.test RDL_KEY=abc+def= sh install.sh | tee first.txt
           grep -qx 'status=installed' first.txt
           grep -q '^admin_password=.' first.txt
+          grep -qx 'updater=on' first.txt
+          systemctl is-active --quiet rustdesk-api-lite-update.path
+          systemctl show rustdesk-api-lite -p Environment | grep -q 'RDL_UPDATE_DIR=/var/lib/rustdesk-api-lite'
           curl -fsS http://127.0.0.1:21114/healthz | grep -q '"status":"ok"'
           $run config $db | tee config.txt
           grep -qx 'id-server=id.example.test' config.txt
@@ -34,7 +37,34 @@ jobs:
           if grep -q '^admin_password=' second.txt; then echo "an upgrade must not print a password"; exit 1; fi
           sudo sh install.sh uninstall | grep -qx 'status=uninstalled'
           if systemctl is-active --quiet rustdesk-api-lite; then echo "still running after uninstall"; exit 1; fi
+          if test -e /etc/systemd/system/rustdesk-api-lite-update.path; then echo "the updater is still there after uninstall"; exit 1; fi
           sudo test -f /var/lib/rustdesk-api-lite/rustdesk-api-lite.db
+      - name: Update from a request, the way the console asks for one
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euxo pipefail
+          # An old version number, so that the newest release counts as newer.
+          make linux VERSION=v0.0.1
+          sudo RDL_BINARY=dist/rustdesk-api-lite-linux-amd64 sh install.sh | tee old.txt
+          grep -qx 'updater=on' old.txt
+          curl -fsS http://127.0.0.1:21114/healthz | grep -q '"version":"v0.0.1"'
+          ask() { sudo -u rustdesk-api-lite sh -c 'printf "%s\n" "$1" > /var/lib/rustdesk-api-lite/.req && mv /var/lib/rustdesk-api-lite/.req /var/lib/rustdesk-api-lite/update-request' _ "$1"; }
+          # The console writes the request under another name and renames it, as ask does.
+          # A version that is not newer is refused, and the refusal is reported.
+          ask v0.0.1
+          for i in $(seq 30); do sudo grep -q '"state":"failed"' /var/lib/rustdesk-api-lite/update-status.json 2>/dev/null && break; sleep 1; done
+          sudo grep -q 'is not newer than' /var/lib/rustdesk-api-lite/update-status.json
+          sudo test ! -e /var/lib/rustdesk-api-lite/update-request
+          curl -fsS http://127.0.0.1:21114/healthz | grep -q '"version":"v0.0.1"'
+          # The newest release is installed and the service restarted.
+          latest=$(gh release view -R "$GITHUB_REPOSITORY" --json tagName -q .tagName)
+          ask "$latest"
+          for i in $(seq 90); do curl -fsS http://127.0.0.1:21114/healthz | grep -q "\"version\":\"$latest\"" && break; sleep 2; done
+          curl -fsS http://127.0.0.1:21114/healthz | grep -q "\"version\":\"$latest\""
+          sudo grep -q '"state":"done"' /var/lib/rustdesk-api-lite/update-status.json
+          sudo test ! -e /var/lib/rustdesk-api-lite/update-request
+          sudo sh install.sh uninstall | grep -qx 'status=uninstalled'
       - name: Build the Docker image and check that it answers
         run: |
           set -euxo pipefail

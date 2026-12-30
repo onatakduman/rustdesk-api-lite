@@ -68,7 +68,10 @@ const CHANGES = { 'user.create': 'Account created', 'user.update': 'Account chan
   'group.save': 'Group saved', 'group.delete': 'Group deleted', 'book.create': 'Address book created', 'book.update': 'Address book changed', 'book.delete': 'Address book deleted',
   'book.shares': 'Sharing changed', 'device.update': 'Device changed', 'device.forget': 'Device forgotten', 'device.disconnect': 'Session on a device ended', 'session.end': 'Sign-in ended',
   'token.create': 'API token created', 'settings.update': 'Settings changed', 'provider.save': 'Sign-in provider saved', 'provider.delete': 'Sign-in provider deleted',
-  'server.command': 'Server command run', 'server.update': 'Update started', 'mail.test': 'Test e-mail sent' };
+  'server.command': 'Server command run', 'server.update': 'Update started', 'mail.test': 'Test e-mail sent',
+  'link.ask': 'Asked another server for access', 'link.update': 'Address book of a linked server changed', 'link.delete': 'Linked server removed', 'link.sync': 'Devices added from a linked server',
+  'link.refused': 'Another server refused the access', 'link.ended': 'Another server ended the access', 'link.expired': 'No decision from another server',
+  'link.request': 'Another server asked for access', 'link.approve': 'Access of another server approved', 'link.refuse': 'Access of another server refused', 'link.end': 'Access of another server ended', 'link.left': 'Another server gave up its access' };
 const ALARMS = { 0: 'Blocked by the address whitelist', 1: 'More than 30 failed attempts', 2: 'Six failed attempts within a minute', 6: 'Repeated attempts from one IPv6 range',
   7: 'Terminal sign-in attempts throttled', 8: 'Too many terminal sign-ins at once', 9: 'Session went beyond its permission', 10: 'Blocked by the ID whitelist' };
 const TYPES = ['Remote desktop', 'File transfer', 'TCP tunnel', 'View camera', 'Terminal'];

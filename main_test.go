@@ -11,7 +11,7 @@ var (
 	literal = regexp.MustCompile(`'((?:[^'\\]|\\.)*)'`)
 	// Texts that sit in a table and are translated where the table is used.
 	tables = []*regexp.Regexp{
-		regexp.MustCompile(`(?m)^(?:const (?:NAV|KINDS|LOGS|SECTIONS|TYPES) = \[|  \['\w+', '|const (?:CHANGES|ALARMS) = \{).*$`),
+		regexp.MustCompile(`(?m)^(?:const (?:NAV|KINDS|LOGS|SECTIONS|TYPES) = \[|  \['\w+', '|  '\w+\.[\w.]+': '|const (?:CHANGES|ALARMS) = \{).*$`),
 		regexp.MustCompile(`empty: '(?:[^'\\]|\\.)*'`),
 	}
 )

@@ -4,6 +4,7 @@ import { sidePane, layout } from './list.js';
 import { providerList, providerLabel, providerLogo } from './providers.js';
 import { state, api, route, go, refresh, sideToggle, clientSetup } from './core.js';
 import { terminal } from './terminal.js';
+import { linksPage } from './links.js';
 
 const panel = (title, body, ...head) => h('section', { class: 'panel' }, title && h('header', null, h('h2', null, title), head), body);
 const chip = on => h('span', { class: 'chip' + (on ? ' blue' : '') }, on ? t('On') : t('Off'));
@@ -22,7 +23,7 @@ const submit = (label, primary = true) => h('button', { class: 'btn' + (primary 
 const RUSTDESK_WEB = 'https://rustdesk.com/web/#/{id}@{server}?key={key}';
 
 const SECTIONS = [
-  ['overview', 'Overview', 'info'], ['server', 'Server', 'server', 1], ['devices', 'Devices and logs', 'devices', 1], ['mail', 'Outgoing e-mail', 'mail', 1], ['providers', 'Sign-in providers', 'key', 1], ['commands', 'Server commands', 'linux', 1], ['updates', 'Updates', 'update', 1],
+  ['overview', 'Overview', 'info'], ['server', 'Server', 'server', 1], ['devices', 'Devices and logs', 'devices', 1], ['mail', 'Outgoing e-mail', 'mail', 1], ['providers', 'Sign-in providers', 'key', 1], ['links', 'Linked servers', 'share', 1], ['commands', 'Server commands', 'linux', 1], ['updates', 'Updates', 'update', 1],
   ['account', 'Password and two-step sign-in', 'user', 2], ['signin', 'Ways to sign in', 'link', 2], ['display', 'Language, date and time', 'globe', 2],
 ];
 export async function settingsView(main) {
@@ -30,7 +31,7 @@ export async function settingsView(main) {
   const open = SECTIONS.filter(s => (s[3] !== 1 || admin) && (s[0] !== 'signin' || state.providers.length));
   const [id, title] = open.find(s => s[0] === arg) || open[0];
   const body = await pages[id]();
-  const items = list => list.map(([k, label, ico]) => ({ label: t(label), icon: ico, on: k === id, run: () => go('settings', k) }));
+  const items = list => list.map(([k, label, ico]) => ({ label: t(label), icon: ico, on: k === id, count: k === 'links' && state.overview?.link_requests || null, run: () => go('settings', k) }));
   const fold = sideToggle();
   main.replaceChildren(layout({ narrow: fold.narrow, side: sidePane([{ title: t('This server'), items: items(open.filter(s => s[3] !== 2)) }, { title: t('Your account'), items: items(open.filter(s => s[3] === 2)) }]),
     bar: h('div', { class: 'toolbar' }, fold.button, h('h1', { class: 'trunc' }, t(title))), body: h('div', { class: 'sheet' }, body) }));
@@ -100,6 +101,7 @@ const pages = {
     const list = providerList(cfg, grp.groups);
     return panel(t('Sign-in providers'), list.body, list.add);
   },
+  async links() { return linksPage(panel); },
   async commands() { return terminal(); },
   async updates() { return updatePanel(); },
   async account() {

@@ -16,6 +16,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/onatakduman/rustdesk-api-lite/internal/store"
 )
 
 const (
@@ -172,21 +174,6 @@ func askOnline(conn net.Conn, ids []string) ([]bool, error) {
 
 // --- which server, which address ---
 
-// splitPeerID takes an address-book id apart: "123", "123@host", "123@host:port?key=K"
-// and the forced-relay spellings "123/r@host" and "123@host/r".
-func splitPeerID(full string) (id, server string) {
-	id = full
-	if i := strings.IndexByte(full, '@'); i >= 0 {
-		id, server = full[:i], full[i+1:]
-		if j := strings.IndexByte(server, '?'); j >= 0 {
-			server = server[:j]
-		}
-	}
-	id = strings.TrimSuffix(strings.TrimSuffix(id, "/r"), `\r`)
-	server = strings.TrimSuffix(server, "/r")
-	return strings.TrimSpace(id), strings.ToLower(strings.TrimSpace(server))
-}
-
 // onlineAddr is where an ID server answers online queries: one port below its rendezvous port.
 func onlineAddr(server string) string {
 	host, port := server, rendezvousPort
@@ -316,7 +303,7 @@ func (s *Server) onlineStates(ctx context.Context, full []string) map[string]boo
 	type peer struct{ full, id string }
 	byServer := map[string][]peer{}
 	for _, f := range full {
-		id, server := splitPeerID(f)
+		id, server := store.SplitPeerID(f)
 		if server == "" {
 			server = own
 		}

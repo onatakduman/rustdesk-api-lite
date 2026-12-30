@@ -30,7 +30,8 @@ An independent project, not affiliated with or endorsed by RustDesk
 - Works with the current clients and with the single-blob protocol of old ones
 - Device groups: in a shared group the members see each other's devices
 - Entries on other servers: an entry can carry its own server and key
-  (`123456789@host?key=…`), so one address book reaches several fleets
+  (`123456789@host?key=…`), so one address book reaches several fleets.
+  [Linked servers](#linking-servers) fill it in by themselves
 - `rustdesk --assign --token …`, and enrolment of custom clients through their
   `preset-*` options (off by default)
 
@@ -68,6 +69,8 @@ An independent project, not affiliated with or endorsed by RustDesk
   with its group, its address books and an end date
 - Sign-in providers limited to your e-mail domains, with a group for the
   accounts they create
+- Linked servers: read the devices of another RustDesk API Lite into an
+  address book here, once an administrator over there has approved it
 - A log of changes: who created, changed or deleted which account, group,
   share, provider or setting
 - Optional e-mail, to send the invite links
@@ -125,7 +128,7 @@ curl -fsSL https://raw.githubusercontent.com/onatakduman/rustdesk-api-lite/main/
 
 ```
 status=installed
-version=v0.3.1
+version=v0.4.0
 url=http://127.0.0.1:21114
 health=http://127.0.0.1:21114/healthz
 service=rustdesk-api-lite
@@ -135,7 +138,7 @@ admin_password=…
 ```
 
 `status` is `installed`, `upgraded`, `uninstalled` or `failed`, and the exit
-code is non-zero on failure. `RDL_VERSION=v0.3.1` pins a release and
+code is non-zero on failure. `RDL_VERSION=v0.4.0` pins a release and
 `RDL_LISTEN` moves the port. [AGENTS.md](AGENTS.md) has the whole procedure
 for an agent, from picking the method to handing over the client configuration.
 
@@ -150,14 +153,14 @@ docker logs rustdesk-api-lite 2>&1 | grep 'First start'     # the admin password
 
 Every release is published as an image for x86-64 and ARM64, here on GitHub's
 registry and on Docker Hub as `iamonat/rustdesk-api-lite`. `latest` is the
-newest release; a tag such as `:v0.3.1` pins one. To upgrade, pull the image
+newest release; a tag such as `:v0.4.0` pins one. To upgrade, pull the image
 and create the container again; the data stays in the volume. The `RDL_*`
 settings below work as `-e` options.
 
 To build the image yourself instead:
 
 ```sh
-docker build -t rustdesk-api-lite https://github.com/onatakduman/rustdesk-api-lite.git#v0.3.1
+docker build -t rustdesk-api-lite https://github.com/onatakduman/rustdesk-api-lite.git#v0.4.0
 ```
 
 ### From a release archive
@@ -214,6 +217,35 @@ people, limit it to your e-mail domains and pick the group they land in.
 Mailing the links is optional (Settings, Outgoing e-mail). The server has to
 know its public address for the links (Settings, Server, or
 `rustdesk-api-lite config set public-url …`).
+
+### Linking servers
+
+If you run several servers, for example one of your own and one at work, one
+of them can show the devices of the others. The RustDesk app then stays on one
+server and one account and still reaches every fleet.
+
+1. On the server you use: Settings, Linked servers, **Link a server**. Enter
+   the address of the other server's console and choose the address book for
+   its devices, or let it make a new one.
+2. On the other server: the request appears under Settings, Linked servers,
+   with a code. Compare it with the one the first server shows and approve.
+
+The devices arrive within a minute, and so does every device added over there
+later. Both servers need version 0.4 or newer, and the server that asks has to
+reach the other one over HTTPS; nothing has to be reachable the other way.
+
+- What is shared: ID, host name, user name and operating system of every
+  device, and the address and key of the ID server. No passwords, address
+  books, accounts or logs.
+- It goes one way. For both directions, link once from each side.
+- Entries are only added. What the address book already holds stays as it is,
+  also for the same device; alias, tags, note and password of an added entry
+  are yours; and an entry you delete does not come back. The host name and user
+  name of an added entry follow the device until somebody, or a script, enters
+  others; its server address and key follow the other server.
+- Everyone who can open the address book sees the devices. Connecting to one
+  still takes its password or somebody who accepts, as always.
+- Either side can end it. The entries stay, new ones stop arriving.
 
 ### Behind Caddy
 
@@ -386,6 +418,14 @@ The data stays in `/var/lib/rustdesk-api-lite` and the settings in
 - The password of the mail server and the secrets of sign-in providers are
   stored as plain text in the database, like every setting; protect the file.
 - The console uses an HttpOnly cookie; changes need a same-origin request.
+- A linked server learns the ID, names and operating system of all devices
+  here until somebody ends its access, so approve only servers you know, and
+  only when both consoles show the same code: the address in a request is what
+  the other side claims. The server that asks keeps a secret (plain text in
+  its database) and the other one only its hash; the secret goes to the
+  address you entered, never along a redirect. Anybody can send a request, at
+  most ten an hour from one address and twenty waiting in total; a request
+  shows nothing, runs out after seven days, and can be switched off.
 - Updating from the console runs a root service that replaces the binary. It
   takes only a version number from the service, installs only releases of
   this repository that match their published checksums and are newer than the
@@ -442,7 +482,7 @@ The console is plain HTML, CSS and JavaScript in `web/`, embedded into the
 binary. There is no build step.
 
 Releases follow [semantic versioning](https://semver.org). Pushing a tag such
-as `v0.3.1` builds the archives and publishes the release with the matching
+as `v0.4.0` builds the archives and publishes the release with the matching
 section of [CHANGELOG.md](CHANGELOG.md) as its notes.
 
 ## References

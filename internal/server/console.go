@@ -201,6 +201,14 @@ func (s *Server) consoleRoutes() {
 	m.HandleFunc("POST "+p+"/mail/test", s.authed(true, s.cMailTest))
 	m.HandleFunc("PUT "+p+"/oidc/{name}", s.authed(true, s.cOIDCPut))
 	m.HandleFunc("DELETE "+p+"/oidc/{name}", s.authed(true, s.cOIDCDelete))
+	m.HandleFunc("GET "+p+"/links", s.authed(true, s.cLinks))
+	m.HandleFunc("POST "+p+"/links", s.authed(true, s.cLinkCreate))
+	m.HandleFunc("PATCH "+p+"/links/{id}", s.authed(true, s.cLinkPatch))
+	m.HandleFunc("DELETE "+p+"/links/{id}", s.authed(true, s.cLinkDelete))
+	m.HandleFunc("POST "+p+"/links/{id}/sync", s.authed(true, s.cLinkSync))
+	m.HandleFunc("POST "+p+"/links/{id}/ask", s.authed(true, s.cLinkAsk))
+	m.HandleFunc("POST "+p+"/link-grants/{id}", s.authed(true, s.cGrantDecide))
+	m.HandleFunc("DELETE "+p+"/link-grants/{id}", s.authed(true, s.cGrantEnd))
 
 	// Static console files; unknown paths get the single-page app.
 	if s.cfg.Web != nil {
@@ -299,7 +307,11 @@ func (s *Server) handleConsoleLogout(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) cOverview(c *consoleCtx) {
-	c.ok(map[string]any{"counts": s.st.Counts(), "client": s.clientConfig(c.r), "web_client": s.st.Setting(keyWebClient), "version": Version})
+	out := map[string]any{"counts": s.st.Counts(), "client": s.clientConfig(c.r), "web_client": s.st.Setting(keyWebClient), "version": Version}
+	if c.user.IsAdmin {
+		out["link_requests"] = s.st.GrantsWaiting()
+	}
+	c.ok(out)
 }
 
 func (s *Server) cOwnPassword(c *consoleCtx) {
@@ -1276,13 +1288,15 @@ func (s *Server) cSettingsPut(c *consoleCtx) {
 			return
 		}
 	}
-	if raw, ok := in["online_lookup"]; ok {
-		v := "1"
-		if string(raw) == "false" {
-			v = "0"
-		}
-		if c.err(s.st.SetSetting(keyOnlineLookup, v)) {
-			return
+	for field, key := range map[string]string{"online_lookup": keyOnlineLookup, "link_requests": keyLinkRequests} {
+		if raw, ok := in[field]; ok {
+			v := "1"
+			if string(raw) == "false" {
+				v = "0"
+			}
+			if c.err(s.st.SetSetting(key, v)) {
+				return
+			}
 		}
 	}
 	for field, key := range map[string]string{"log_days": keyLogDays, "idle_days": keyIdleDays} {

@@ -33,7 +33,7 @@ The script exits non-zero on failure and ends with lines to parse:
 
 ```
 status=installed            # or upgraded, uninstalled, failed
-version=v0.3.1
+version=v0.4.0
 url=http://127.0.0.1:21114
 health=http://127.0.0.1:21114/healthz
 service=rustdesk-api-lite
@@ -110,6 +110,12 @@ the link to the user, who chooses the password; you never see one.
   Responses to the app are strict: address-book changes and audit reports
   answer 200 with an empty body, and nothing may answer 5xx.
 - Code, comments and commit messages are in English.
+- Linked servers (`internal/server/links.go`, `internal/store/links.go`,
+  `web/links.js`): a sync only ever adds entries and updates the ones it made
+  (`link_devices` remembers them). It never deletes, never touches an entry
+  somebody else made and never brings back one that was deleted. Two servers of
+  different versions talk to each other through `/api/link`, so add fields to
+  its answers and do not change or remove any.
 - Updating from the console: the service never writes its binary. It leaves
   `update-request` in `RDL_UPDATE_DIR`; the root units
   `deploy/rustdesk-api-lite-update.{path,service}` run `rustdesk-api-lite update`

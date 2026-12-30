@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.4.0
+
+- Linked servers: a server can read the devices of another RustDesk API Lite
+  into one of its address books, so one account in the app reaches both fleets.
+  Under Settings, Linked servers, enter the other server's address; an
+  administrator over there compares a code and approves. After that new devices
+  arrive by themselves within a minute. Only ID, names and operating system are
+  shared, no passwords. Entries are only added: nothing in the address book is
+  overwritten or deleted, and either side can end the link. Both servers need
+  this version
+- A request of another server that waits for a decision shows as a number next
+  to Settings
+
 ## v0.3.1
 
 - Server commands are a terminal now: answers stay on the screen, the arrow

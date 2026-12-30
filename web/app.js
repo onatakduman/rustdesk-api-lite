@@ -52,13 +52,15 @@ function frame(page, main) {
   const items = NAV.filter(([id]) => id !== 'users' || state.user.is_admin);
   // The side pane folds down to a rail of icons; the choice is kept in this browser.
   const rail = kept('side') === '1', sideLabel = rail ? t('Show the side panel') : t('Hide the side panel');
-  const link = ([id, label]) => h('a', { href: '#/' + id, class: page === id && 'on', 'aria-current': page === id && 'page', title: rail && t(label), onclick: e => { if (page === id && !e.metaKey && !e.ctrlKey) { e.preventDefault(); go(id); } } }, icon(id), h('span', null, t(label)));
+  // Another server asks for access: it waits until an administrator decides.
+  const asks = state.overview?.link_requests, badge = () => asks > 0 && h('b', { class: 'badge', title: t('Requests of other servers: {0}', asks), 'aria-label': t('Requests of other servers: {0}', asks) }, asks);
+  const link = ([id, label]) => h('a', { href: '#/' + id, class: page === id && 'on', 'aria-current': page === id && 'page', title: rail && t(label), onclick: e => { if (page === id && !e.metaKey && !e.ctrlKey) { e.preventDefault(); go(id); } } }, icon(id), h('span', null, t(label)), id === 'settings' && badge());
   const user = state.user, name = user.display_name || user.username;
   const account = () => [{ head: name }, { label: t('Password and two-step sign-in'), icon: 'key', run: () => go('settings', 'account') }, { label: t('Language, date and time'), icon: 'globe', run: () => go('settings', 'display') }, { label: t('Your sessions'), icon: 'sessions', run: () => { keep('allsessions', '0'); go('sessions'); } }, '-', { label: t('Sign out'), icon: 'out', run: signOut }];
   const me = h('button', { class: 'me', type: 'button', 'aria-haspopup': 'menu', title: name, onclick: () => menu(me, account()) }, h('span', { class: 'avatar' }, (user.username[0] || '?').toUpperCase()),
     h('span', { class: 'grow' }, h('span', { class: 'trunc' }, name), h('span', { class: 'sub muted trunc' }, user.is_admin ? t('Administrator') : user.email)), h('span', { class: 'me-more' }, icon('more')));
   const inBar = items.filter(([id]) => id !== 'sessions' && id !== 'settings'), rest = items.filter(i => !inBar.includes(i));
-  const more = h('button', { type: 'button', class: rest.some(([id]) => id === page) && 'on', 'aria-haspopup': 'menu', onclick: () => menu(more, [rest.map(([id, label]) => ({ label: t(label), icon: id, run: () => go(id) })), state.overview?.client && { label: t('Server details'), icon: 'server', run: serverDetails }, '-', { label: t('Sign out'), icon: 'out', run: signOut }]) }, icon('more'), h('span', null, t('More')));
+  const more = h('button', { type: 'button', class: rest.some(([id]) => id === page) && 'on', 'aria-haspopup': 'menu', onclick: () => menu(more, [rest.map(([id, label]) => ({ label: t(label), icon: id, run: () => go(id) })), state.overview?.client && { label: t('Server details'), icon: 'server', run: serverDetails }, '-', { label: t('Sign out'), icon: 'out', run: signOut }]) }, icon('more'), h('span', null, t('More')), badge());
   return h('div', { class: 'shell' + (rail ? ' rail' : '') },
     h('aside', { class: 'side' },
       h('div', { class: 'side-top' }, brandMark(),

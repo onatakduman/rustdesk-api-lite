@@ -182,6 +182,7 @@ func serve(st *store.Store, listen string, trust bool, updateDir string) {
 	}
 	app := server.New(st, server.Config{TrustProxy: trust, Web: web, UpdateDir: updateDir})
 	go app.Maintain()
+	go app.SyncLinks()
 	srv := &http.Server{
 		Addr:              listen,
 		Handler:           app.Handler(),

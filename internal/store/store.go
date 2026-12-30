@@ -256,6 +256,43 @@ ALTER TABLE users ADD COLUMN expires_at INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE oidc_providers ADD COLUMN allowed_domains TEXT NOT NULL DEFAULT '';
 ALTER TABLE oidc_providers ADD COLUMN default_group_id INTEGER NOT NULL DEFAULT 0;
 `,
+	// 7: linked servers. links are the servers this one reads devices from, link_devices
+	// what it already put into the address book, link_grants the servers that read from here.
+	`
+CREATE TABLE links (
+  id         INTEGER PRIMARY KEY,
+  url        TEXT NOT NULL UNIQUE,
+  secret     TEXT NOT NULL,
+  ab_guid    TEXT REFERENCES address_books(guid) ON DELETE SET NULL,
+  state      TEXT NOT NULL,
+  error      TEXT NOT NULL DEFAULT '',
+  detail     TEXT NOT NULL DEFAULT '',
+  etag       TEXT NOT NULL DEFAULT '',
+  devices    INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  checked_at INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE link_devices (
+  link_id   INTEGER NOT NULL REFERENCES links(id) ON DELETE CASCADE,
+  device_id TEXT NOT NULL,
+  entry_id  TEXT NOT NULL DEFAULT '', -- of the entry the link made; empty when there was one already
+  hostname  TEXT NOT NULL DEFAULT '', -- as the link last wrote them
+  username  TEXT NOT NULL DEFAULT '',
+  PRIMARY KEY (link_id, device_id)
+);
+CREATE TABLE link_grants (
+  id           INTEGER PRIMARY KEY,
+  hash         TEXT NOT NULL UNIQUE,
+  url          TEXT NOT NULL,
+  ip           TEXT NOT NULL DEFAULT '',
+  state        TEXT NOT NULL,
+  requested_at INTEGER NOT NULL,
+  decided_at   INTEGER NOT NULL DEFAULT 0,
+  decided_by   TEXT NOT NULL DEFAULT '',
+  last_used_at INTEGER NOT NULL DEFAULT 0,
+  last_ip      TEXT NOT NULL DEFAULT ''
+);
+`,
 }
 
 func (s *Store) migrate() error {

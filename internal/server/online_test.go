@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strconv"
 	"testing"
+
+	"github.com/onatakduman/rustdesk-api-lite/internal/store"
 )
 
 // fakeHbbs answers online queries the way hbbs does; the ids in up are online.
@@ -136,8 +138,8 @@ func TestPublicIP(t *testing.T) {
 			t.Errorf("publicIP(%s) = %v, want %v", ip, got, want)
 		}
 	}
-	if id, server := splitPeerID("123/r@Host.Example:21116?key=K="); id != "123" || server != "host.example:21116" {
-		t.Errorf("splitPeerID: %q %q", id, server)
+	if id, server := store.SplitPeerID("123/r@Host.Example:21116?key=K="); id != "123" || server != "host.example:21116" {
+		t.Errorf("SplitPeerID: %q %q", id, server)
 	}
 	if got := onlineAddr("host.example:21200"); got != "host.example:21199" {
 		t.Errorf("onlineAddr with a port: %s", got)

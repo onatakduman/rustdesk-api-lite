@@ -202,6 +202,21 @@ func PeerID(p Peer) string {
 	return ""
 }
 
+// SplitPeerID takes an address-book id apart: "123", "123@host", "123@host:port?key=K"
+// and the forced-relay spellings "123/r@host" and "123@host/r".
+func SplitPeerID(full string) (id, server string) {
+	id = full
+	if i := strings.IndexByte(full, '@'); i >= 0 {
+		id, server = full[:i], full[i+1:]
+		if j := strings.IndexByte(server, '?'); j >= 0 {
+			server = server[:j]
+		}
+	}
+	id = strings.TrimSuffix(strings.TrimSuffix(id, "/r"), `\r`)
+	server = strings.TrimSuffix(server, "/r")
+	return strings.TrimSpace(id), strings.ToLower(strings.TrimSpace(server))
+}
+
 type execer interface {
 	Exec(query string, args ...any) (sql.Result, error)
 	QueryRow(query string, args ...any) *sql.Row

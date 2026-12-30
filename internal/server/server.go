@@ -49,18 +49,22 @@ type Server struct {
 	online *onlineCache
 	newDev *regLimiter
 	upd    updateCache
+	asks   *regLimiter // requests of other servers for access
+	links  linkRunner
 }
 
 // New builds the application.
 func New(st *store.Store, cfg Config) *Server {
 	s := &Server{st: st, cfg: cfg, mux: http.NewServeMux(), fails: newFailCounter(), oidc: newOIDCCache(), nonces: &nonceSet{m: map[string]time.Time{}}, kicks: &kickList{m: map[string][]int64{}}, tfa: &challenges{m: map[string]*challenge{}}, online: newOnlineCache(),
-		newDev: &regLimiter{perAddr: newDevicesPerAddr, total: newDevicesTotal, byAddr: map[string][]time.Time{}}}
+		newDev: &regLimiter{perAddr: newDevicesPerAddr, total: newDevicesTotal, byAddr: map[string][]time.Time{}},
+		asks:   &regLimiter{perAddr: linkAsksPerAddr, total: linkAsksTotal, byAddr: map[string][]time.Time{}}}
 	// For monitors, install scripts and agents: answers once the server takes requests.
 	s.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "version": Version})
 	})
 	s.clientRoutes()
 	s.oidcRoutes()
+	s.linkRoutes()
 	s.consoleRoutes()
 	s.applyHeartbeatPace()
 	return s
@@ -114,6 +118,8 @@ const (
 	// keyWebClient is the address of a RustDesk web client, with {id}, {server} and {key} in it.
 	// Set, the console offers to open a device in the browser. This server ships no web client.
 	keyWebClient = "web_client"
+	// keyLinkRequests set to "0" turns away other servers that ask to read the devices.
+	keyLinkRequests = "link_requests"
 )
 
 // publicURL is the externally visible base URL, without a trailing slash.

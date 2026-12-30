@@ -279,7 +279,7 @@ func (s *Server) handleAuditNote(c *clientCtx) {
 // from the device this app is signed in on, or from another device that is
 // assigned to the caller. peer is the RustDesk id the controlled device reported.
 func (s *Server) openedBy(c *clientCtx, peer string) bool {
-	id, _ := splitPeerID(peer)
+	id, _ := store.SplitPeerID(peer)
 	if id == "" {
 		return false
 	}
@@ -288,7 +288,7 @@ func (s *Server) openedBy(c *clientCtx, peer string) bool {
 		return false
 	}
 	// The app names its own device at sign-in; it counts only with that device's uuid.
-	if own, _ := splitPeerID(c.sess.DeviceID); own == id && d.UUID != "" && d.UUID == c.sess.DeviceUUID {
+	if own, _ := store.SplitPeerID(c.sess.DeviceID); own == id && d.UUID != "" && d.UUID == c.sess.DeviceUUID {
 		return true
 	}
 	return d.UserID != 0 && d.UserID == c.user.ID
